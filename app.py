@@ -1,27 +1,35 @@
 import streamlit as st
 import pandas as pd
-
-# ============================================================
-# IMPORT MODULES
-# ============================================================
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
 
 from src.data_loader import load_data
-from src.kpi import calculate_kpis
-from src.business_metrics import calculate_business_metrics
 
-from src.filters import sidebar_filters
-
-from src.utils import (
-    format_currency,
-    format_number
+from src.business_metrics import (
+    calculate_business_metrics
 )
 
-from src.charts import (
-    monthly_revenue_chart,
-    state_revenue_chart,
-    payment_chart,
-    review_chart,
-    order_status_chart
+from src.product_seller_analysis import (
+    analyze_product_performance,
+    analyze_seller_performance,
+    calculate_product_seller_metrics
+)
+
+from src.customer_value_analysis import (
+    calculate_customer_value,
+    calculate_customer_value_summary
+)
+
+from src.geographic_analysis import (
+    analyze_geographic_performance,
+    calculate_geographic_metrics
+)
+
+
+from src.customer_retention_analysis import (
+    calculate_customer_retention,
+    calculate_retention_metrics
 )
 
 
@@ -34,6 +42,34 @@ st.set_page_config(
     page_icon="📊",
     layout="wide"
 )
+
+
+# ============================================================
+# HELPER
+# ============================================================
+
+def safe_float(value, default=0.0):
+
+    try:
+
+        if value is None:
+            return default
+
+        if isinstance(value, str):
+
+            value = (
+                value
+                .replace("$", "")
+                .replace("%", "")
+                .replace(",", "")
+                .strip()
+            )
+
+        return float(value)
+
+    except (ValueError, TypeError):
+
+        return default
 
 
 # ============================================================
@@ -53,16 +89,27 @@ st.set_page_config(
 
 
 # ============================================================
-# PREPARE DATE COLUMN
+# PREPARE DATES
 # ============================================================
 
 orders["order_purchase_timestamp"] = pd.to_datetime(
-    orders["order_purchase_timestamp"]
+    orders["order_purchase_timestamp"],
+    errors="coerce"
+)
+
+orders["order_delivered_customer_date"] = pd.to_datetime(
+    orders["order_delivered_customer_date"],
+    errors="coerce"
+)
+
+orders["order_estimated_delivery_date"] = pd.to_datetime(
+    orders["order_estimated_delivery_date"],
+    errors="coerce"
 )
 
 
 # ============================================================
-# CREATE MASTER DATASET
+# MASTER DATASET
 # ============================================================
 
 master = customers.merge(
@@ -79,356 +126,43 @@ master = master.merge(
 
 
 # ============================================================
-# SIDEBAR FILTERS
+# SIDEBAR
 # ============================================================
 
-(
-    selected_state,
-    selected_payment,
-    selected_status,
-    selected_review,
-    date_range
-) = sidebar_filters(
-    customers,
-    orders,
-    payments,
-    reviews
-)
-
-
-# ============================================================
-# DATE FILTER
-# ============================================================
-
-if len(date_range) == 2:
-
-    start_date = pd.to_datetime(date_range[0])
-
-    end_date = pd.to_datetime(date_range[1])
-
-    # Include the complete selected end date
-    end_date = end_date + pd.Timedelta(days=1)
-
-    master = master[
-        (master["order_purchase_timestamp"] >= start_date)
-        &
-        (master["order_purchase_timestamp"] < end_date)
-    ]
+st.sidebar.title("🎛 Dashboard Filters")
 
 
 # ============================================================
 # STATE FILTER
 # ============================================================
 
-if selected_state != "All":
+states = sorted(
+    customers["customer_state"]
+    .dropna()
+    .unique()
+    .tolist()
+)
 
-    master = master[
-        master["customer_state"] == selected_state
-    ]
-
-
-# ============================================================
-# PAYMENT METHOD FILTER
-# ============================================================
-
-if selected_payment != "All":
-
-    master = master[
-        master["payment_type"] == selected_payment
-    ]
-
-
-# ============================================================
-# ORDER STATUS FILTER
-# ============================================================
-
-if selected_status != "All":
-
-    master = master[
-        master["order_status"] == selected_status
-    ]
-
-
-# ============================================================
-# REVIEW SCORE FILTER
-# ============================================================
-
-if selected_review != "All":
-
-    review_orders = reviews[
-        reviews["review_score"] == selected_review
-    ]["order_id"].unique()
-
-    master = master[
-        master["order_id"].isin(review_orders)
-    ]
-
-
-# ============================================================
-# CREATE FILTERED ORDERS
-# ============================================================
-
-filtered_orders = master[
-    [
-        "order_id",
-        "order_status",
-        "order_purchase_timestamp"
-    ]
-].drop_duplicates()
-
-
-# ============================================================
-# CREATE FILTERED CUSTOMERS
-# ============================================================
-
-filtered_customers = master[
-    [
-        "customer_unique_id"
-    ]
-].drop_duplicates()
-
-
-# ============================================================
-# CREATE FILTERED PAYMENTS
-# ============================================================
-
-filtered_payments = master[
-    [
-        "order_id",
-        "payment_type",
-        "payment_value"
-    ]
-].drop_duplicates()
-
-
-# ============================================================
-# CREATE FILTERED REVIEWS
-# ============================================================
-
-filtered_review_ids = master[
-    ["order_id"]
-].drop_duplicates()
-
-filtered_reviews = reviews.merge(
-    filtered_review_ids,
-    on="order_id",
-    how="inner"
+selected_state = st.sidebar.selectbox(
+    "🌎 Select State",
+    ["All"] + states
 )
 
 
 # ============================================================
-# CALCULATE MAIN KPIs
+# PAYMENT METHOD
 # ============================================================
 
-kpis = calculate_kpis(
-    filtered_customers,
-    filtered_orders,
-    filtered_payments
+payment_methods = sorted(
+    payments["payment_type"]
+    .dropna()
+    .unique()
+    .tolist()
 )
 
-
-# ============================================================
-# CALCULATE BUSINESS METRICS
-# ============================================================
-
-business_metrics = calculate_business_metrics(
-    master,
-    filtered_reviews
-)
-
-
-# ============================================================
-# DASHBOARD HEADER
-# ============================================================
-
-st.title(
-    "📊 AI Business Intelligence Platform"
-)
-
-st.markdown(
-    "### Interactive E-Commerce Business Analytics Dashboard"
-)
-
-
-# ============================================================
-# ACTIVE FILTER INFORMATION
-# ============================================================
-
-active_filters = []
-
-if selected_state != "All":
-
-    active_filters.append(
-        f"State: **{selected_state}**"
-    )
-
-if selected_payment != "All":
-
-    active_filters.append(
-        f"Payment: **{selected_payment}**"
-    )
-
-if selected_status != "All":
-
-    active_filters.append(
-        f"Status: **{selected_status}**"
-    )
-
-if selected_review != "All":
-
-    active_filters.append(
-        f"Review: **{selected_review}**"
-    )
-
-if len(date_range) == 2:
-
-    active_filters.append(
-        f"Date: **{date_range[0]} → {date_range[1]}**"
-    )
-
-
-if active_filters:
-
-    st.info(
-        " | ".join(active_filters)
-    )
-
-
-# ============================================================
-# MAIN KPI CARDS
-# ============================================================
-
-col1, col2, col3, col4 = st.columns(4)
-
-
-col1.metric(
-    "💰 Revenue",
-    format_currency(
-        kpis["Revenue"]
-    )
-)
-
-
-col2.metric(
-    "📦 Orders",
-    format_number(
-        kpis["Orders"]
-    )
-)
-
-
-col3.metric(
-    "👥 Customers",
-    format_number(
-        kpis["Customers"]
-    )
-)
-
-
-col4.metric(
-    "💳 Average Order",
-    format_currency(
-        kpis["Average Order"]
-    )
-)
-
-
-st.divider()
-
-
-# ============================================================
-# EXECUTIVE BUSINESS METRICS
-# ============================================================
-
-st.subheader(
-    "📊 Executive Business Metrics"
-)
-
-
-m1, m2, m3, m4 = st.columns(4)
-
-
-m1.metric(
-    "📈 Revenue Growth",
-    f"{business_metrics['Revenue Growth']:.2f}%"
-)
-
-
-m2.metric(
-    "📦 Order Growth",
-    f"{business_metrics['Order Growth']:.2f}%"
-)
-
-
-m3.metric(
-    "🔁 Repeat Customer Rate",
-    f"{business_metrics['Repeat Customer Rate']:.2f}%"
-)
-
-
-m4.metric(
-    "🚚 Avg Delivery",
-    f"{business_metrics['Average Delivery Days']:.1f} days"
-)
-
-
-m5, m6, m7, m8 = st.columns(4)
-
-
-m5.metric(
-    "⏰ Late Delivery",
-    f"{business_metrics['Late Delivery Rate']:.2f}%"
-)
-
-
-m6.metric(
-    "⭐ Avg Review",
-    f"{business_metrics['Average Review Score']:.2f}/5"
-)
-
-
-m7.metric(
-    "⭐ 5-Star Reviews",
-    f"{business_metrics['Five Star Percentage']:.2f}%"
-)
-
-
-m8.metric(
-    "🔁 Repeat Customers",
-    format_number(
-        business_metrics["Repeat Customers"]
-    )
-)
-
-
-st.divider()
-
-
-# ============================================================
-# MONTHLY REVENUE TREND
-# ============================================================
-
-st.subheader(
-    "📈 Monthly Revenue Trend"
-)
-
-st.plotly_chart(
-    monthly_revenue_chart(master),
-    width="stretch"
-)
-
-
-# ============================================================
-# REVENUE BY STATE
-# ============================================================
-
-st.subheader(
-    "🏆 Revenue by State"
-)
-
-st.plotly_chart(
-    state_revenue_chart(master),
-    width="stretch"
+selected_payment = st.sidebar.selectbox(
+    "💳 Payment Method",
+    ["All"] + payment_methods
 )
 
 
@@ -436,67 +170,2469 @@ st.plotly_chart(
 # ORDER STATUS
 # ============================================================
 
-st.subheader(
-    "📦 Order Status Distribution"
+order_statuses = sorted(
+    orders["order_status"]
+    .dropna()
+    .unique()
+    .tolist()
 )
 
-st.plotly_chart(
-    order_status_chart(filtered_orders),
-    width="stretch"
-)
-
-
-# ============================================================
-# PAYMENT METHODS
-# ============================================================
-
-st.subheader(
-    "💳 Payment Method Distribution"
-)
-
-st.plotly_chart(
-    payment_chart(filtered_payments),
-    width="stretch"
+selected_status = st.sidebar.selectbox(
+    "📦 Order Status",
+    ["All"] + order_statuses
 )
 
 
 # ============================================================
-# REVIEW SCORES
+# REVIEW SCORE
 # ============================================================
 
-st.subheader(
-    "⭐ Review Score Distribution"
+review_scores = sorted(
+    reviews["review_score"]
+    .dropna()
+    .unique()
+    .tolist()
 )
 
-st.plotly_chart(
-    review_chart(filtered_reviews),
-    width="stretch"
+selected_review = st.sidebar.selectbox(
+    "⭐ Review Score",
+    ["All"] + review_scores
 )
 
 
 # ============================================================
-# SIDEBAR FOOTER
+# DATE RANGE
 # ============================================================
 
-st.sidebar.markdown("---")
-
-st.sidebar.success(
-    "✅ Dashboard Loaded Successfully"
+min_date = (
+    orders["order_purchase_timestamp"]
+    .min()
+    .date()
 )
 
-st.sidebar.info(
+max_date = (
+    orders["order_purchase_timestamp"]
+    .max()
+    .date()
+)
+
+date_range = st.sidebar.date_input(
+    "📅 Purchase Date Range",
+    value=(min_date, max_date),
+    min_value=min_date,
+    max_value=max_date
+)
+
+
+# ============================================================
+# FILTER ORDERS
+# ============================================================
+
+filtered_orders = orders.copy()
+
+
+# ------------------------------------------------------------
+# DATE
+# ------------------------------------------------------------
+
+if len(date_range) == 2:
+
+    start_date = pd.to_datetime(
+        date_range[0]
+    )
+
+    end_date = (
+        pd.to_datetime(date_range[1])
+        + pd.Timedelta(days=1)
+        - pd.Timedelta(seconds=1)
+    )
+
+    filtered_orders = filtered_orders[
+        (
+            filtered_orders[
+                "order_purchase_timestamp"
+            ] >= start_date
+        )
+        &
+        (
+            filtered_orders[
+                "order_purchase_timestamp"
+            ] <= end_date
+        )
+    ]
+
+
+# ------------------------------------------------------------
+# STATE
+# ------------------------------------------------------------
+
+if selected_state != "All":
+
+    state_customer_ids = customers[
+        customers["customer_state"]
+        == selected_state
+    ]["customer_id"]
+
+    filtered_orders = filtered_orders[
+        filtered_orders["customer_id"].isin(
+            state_customer_ids
+        )
+    ]
+
+
+# ------------------------------------------------------------
+# ORDER STATUS
+# ------------------------------------------------------------
+
+if selected_status != "All":
+
+    filtered_orders = filtered_orders[
+        filtered_orders["order_status"]
+        == selected_status
+    ]
+
+
+# ============================================================
+# FILTER ORDER IDS
+# ============================================================
+
+filtered_order_ids = filtered_orders[
+    "order_id"
+].unique()
+
+
+# ============================================================
+# FILTER PAYMENTS
+# ============================================================
+
+filtered_payments = payments[
+    payments["order_id"].isin(
+        filtered_order_ids
+    )
+].copy()
+
+
+if selected_payment != "All":
+
+    filtered_payments = filtered_payments[
+        filtered_payments["payment_type"]
+        == selected_payment
+    ]
+
+    filtered_order_ids = filtered_payments[
+        "order_id"
+    ].unique()
+
+    filtered_orders = filtered_orders[
+        filtered_orders["order_id"].isin(
+            filtered_order_ids
+        )
+    ]
+
+
+# ============================================================
+# FILTER REVIEWS
+# ============================================================
+
+filtered_reviews = reviews[
+    reviews["order_id"].isin(
+        filtered_order_ids
+    )
+].copy()
+
+
+if selected_review != "All":
+
+    filtered_reviews = filtered_reviews[
+        filtered_reviews["review_score"]
+        == selected_review
+    ]
+
+    filtered_order_ids = filtered_reviews[
+        "order_id"
+    ].unique()
+
+    filtered_orders = filtered_orders[
+        filtered_orders["order_id"].isin(
+            filtered_order_ids
+        )
+    ]
+
+
+# ============================================================
+# FILTERED MASTER
+# ============================================================
+
+filtered_master = master[
+    master["order_id"].isin(
+        filtered_order_ids
+    )
+].copy()
+
+
+# ============================================================
+# MAIN KPIs
+# ============================================================
+
+if len(filtered_master) > 0:
+
+    revenue_data = (
+        filtered_master[
+            [
+                "order_id",
+                "payment_value"
+            ]
+        ]
+        .drop_duplicates(
+            subset=["order_id"]
+        )
+    )
+
+    revenue = safe_float(
+        revenue_data[
+            "payment_value"
+        ].sum()
+    )
+
+    order_count = (
+        filtered_orders[
+            "order_id"
+        ].nunique()
+    )
+
+    customer_count = (
+        filtered_orders[
+            "customer_id"
+        ].nunique()
+    )
+
+    average_order = (
+        revenue / order_count
+        if order_count > 0
+        else 0
+    )
+
+else:
+
+    revenue = 0
+    order_count = 0
+    customer_count = 0
+    average_order = 0
+
+
+# ============================================================
+# BUSINESS METRICS
+# ============================================================
+
+try:
+
+    metrics = calculate_business_metrics(
+        filtered_master,
+        filtered_reviews
+    )
+
+except Exception:
+
+    metrics = {}
+
+
+revenue_growth = safe_float(
+    metrics.get("Revenue Growth", 0)
+)
+
+order_growth = safe_float(
+    metrics.get("Order Growth", 0)
+)
+
+repeat_customer_rate = safe_float(
+    metrics.get("Repeat Customer Rate", 0)
+)
+
+repeat_customers = safe_float(
+    metrics.get("Repeat Customers", 0)
+)
+
+average_delivery = safe_float(
+    metrics.get("Average Delivery Days", 0)
+)
+
+late_delivery_rate = safe_float(
+    metrics.get("Late Delivery Rate", 0)
+)
+
+average_review = safe_float(
+    metrics.get("Average Review Score", 0)
+)
+
+five_star_percentage = safe_float(
+    metrics.get("Five Star Percentage", 0)
+)
+
+
+# ============================================================
+# TITLE
+# ============================================================
+
+st.title(
+    "📊 AI Business Intelligence Platform"
+)
+
+st.caption(
+    "Interactive E-Commerce Analytics & Decision Intelligence"
+)
+
+
+if len(date_range) == 2:
+
+    st.info(
+        f"📅 Selected Date Range: "
+        f"{date_range[0]} → {date_range[1]}"
+    )
+
+
+# ============================================================
+
+
+# ============================================================
+# PROFESSIONAL DASHBOARD STYLING
+# ============================================================
+
+st.markdown("""
+<style>
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+        max-width: 1500px;
+    }
+
+    [data-testid="stMetric"] {
+        background: linear-gradient(135deg, rgba(49,51,63,.10), rgba(49,51,63,.04));
+        border: 1px solid rgba(128,128,128,.18);
+        padding: 16px 18px;
+        border-radius: 14px;
+        box-shadow: 0 2px 10px rgba(0,0,0,.04);
+    }
+
+    [data-testid="stMetricLabel"] {
+        font-weight: 600;
+    }
+
+    div[data-testid="stTabs"] button {
+        font-weight: 650;
+        font-size: 0.95rem;
+        padding: 0.65rem 1rem;
+    }
+
+    .dashboard-subtitle {
+        font-size: 1rem;
+        opacity: .72;
+        margin-top: -0.7rem;
+        margin-bottom: 1.2rem;
+    }
+
+    .section-note {
+        padding: .8rem 1rem;
+        border-radius: 10px;
+        background: rgba(128,128,128,.08);
+        border-left: 4px solid rgba(128,128,128,.45);
+        margin-bottom: 1rem;
+    }
+
+    section[data-testid="stSidebar"] {
+        border-right: 1px solid rgba(128,128,128,.16);
+    }
+
+    .stDownloadButton button {
+        border-radius: 8px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown(
+    '<div class="dashboard-subtitle">'
+    'Interactive E-Commerce Analytics • Customer Intelligence • '
+    'Product & Seller Performance • Geographic Intelligence • Forecasting'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+st.sidebar.markdown("### 🧭 Dashboard Navigation")
+st.sidebar.caption("Use the tabs below to explore each business area.")
+
+
+
+def download_csv_button(df, filename, label="⬇️ Download CSV"):
+    if df is not None and len(df) > 0:
+        st.download_button(
+            label=label,
+            data=df.to_csv(index=False).encode("utf-8"),
+            file_name=filename,
+            mime="text/csv",
+            use_container_width=True
+        )
+
+
+
+# ============================================================
+# MAIN DASHBOARD NAVIGATION
+# ============================================================
+
+tab_overview, tab_customer, tab_product, tab_geo, tab_forecast, tab_actions = st.tabs([
+    "🏠 Executive Overview",
+    "👥 Customer Intelligence",
+    "📦 Product & Seller",
+    "🌎 Geographic Intelligence",
+    "🔮 Forecasting",
+    "🤖 Actions & Summary",
+])
+
+with tab_overview:
+    st.markdown("## 🏠 Executive Overview")
+    st.caption("High-level business performance and operational health.")
+    # KPI CARDS
+    # ============================================================
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "💰 Revenue",
+        f"${revenue:,.2f}"
+    )
+
+    col2.metric(
+        "📦 Orders",
+        f"{order_count:,}"
+    )
+
+    col3.metric(
+        "👥 Customers",
+        f"{customer_count:,}"
+    )
+
+    col4.metric(
+        "💳 Average Order",
+        f"${average_order:,.2f}"
+    )
+
+
+    st.divider()
+
+
+    # ============================================================
+
+    # EXECUTIVE METRICS
+    # ============================================================
+
+    st.header("📊 Executive Business Metrics")
+
+
+    m1, m2, m3, m4 = st.columns(4)
+
+    m1.metric(
+        "📈 Revenue Growth",
+        f"{revenue_growth:.2f}%"
+    )
+
+    m2.metric(
+        "📦 Order Growth",
+        f"{order_growth:.2f}%"
+    )
+
+    m3.metric(
+        "🔄 Repeat Customer Rate",
+        f"{repeat_customer_rate:.2f}%"
+    )
+
+    m4.metric(
+        "🚚 Avg Delivery",
+        f"{average_delivery:.1f} days"
+    )
+
+
+    m5, m6, m7, m8 = st.columns(4)
+
+    m5.metric(
+        "🚨 Late Delivery",
+        f"{late_delivery_rate:.2f}%"
+    )
+
+    m6.metric(
+        "⭐ Avg Review",
+        f"{average_review:.2f}/5"
+    )
+
+    m7.metric(
+        "⭐ 5-Star Reviews",
+        f"{five_star_percentage:.2f}%"
+    )
+
+    m8.metric(
+        "👥 Repeat Customers",
+        f"{int(repeat_customers):,}"
+    )
+
+
+    st.divider()
+
+
+    # ============================================================
+
+    # BUSINESS ANALYTICS
+    # ============================================================
+
+    st.header("📈 Business Analytics")
+
+
+    # ============================================================
+    # MONTHLY REVENUE
+    # ============================================================
+
+    if len(filtered_master) > 0:
+
+        chart_data = (
+            filtered_master[
+                [
+                    "order_id",
+                    "order_purchase_timestamp",
+                    "payment_value"
+                ]
+            ]
+            .drop_duplicates(
+                subset=["order_id"]
+            )
+            .dropna()
+            .copy()
+        )
+
+        chart_data["Month"] = (
+            chart_data[
+                "order_purchase_timestamp"
+            ]
+            .dt.to_period("M")
+            .dt.to_timestamp()
+        )
+
+        monthly_revenue = (
+            chart_data
+            .groupby("Month")[
+                "payment_value"
+            ]
+            .sum()
+            .reset_index()
+        )
+
+        fig = px.line(
+            monthly_revenue,
+            x="Month",
+            y="payment_value",
+            markers=True,
+            title="📈 Monthly Revenue Trend"
+        )
+
+        fig.update_layout(
+            xaxis_title="Month",
+            yaxis_title="Revenue ($)",
+            hovermode="x unified"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+    # REVENUE BY STATE
+    # ============================================================
+
+    state_data = (
+        filtered_master
+        .groupby("customer_state")[
+            "payment_value"
+        ]
+        .sum()
+        .reset_index()
+        .sort_values(
+            "payment_value",
+            ascending=False
+        )
+    )
+
+
+    if len(state_data) > 0:
+
+        fig = px.bar(
+            state_data.head(15),
+            x="customer_state",
+            y="payment_value",
+            title="🏆 Revenue by State"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+    # ORDER STATUS
+    # ============================================================
+
+    status_data = (
+        filtered_orders[
+            "order_status"
+        ]
+        .value_counts()
+        .reset_index()
+    )
+
+    status_data.columns = [
+        "Order Status",
+        "Orders"
+    ]
+
+
+    if len(status_data) > 0:
+
+        fig = px.pie(
+            status_data,
+            names="Order Status",
+            values="Orders",
+            title="📦 Order Status"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+    # PAYMENT METHODS
+    # ============================================================
+
+    payment_data = (
+        filtered_payments[
+            "payment_type"
+        ]
+        .value_counts()
+        .reset_index()
+    )
+
+    payment_data.columns = [
+        "Payment Method",
+        "Count"
+    ]
+
+
+    if len(payment_data) > 0:
+
+        fig = px.pie(
+            payment_data,
+            names="Payment Method",
+            values="Count",
+            title="💳 Payment Methods"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+    # REVIEWS
+    # ============================================================
+
+    review_data = (
+        filtered_reviews[
+            "review_score"
+        ]
+        .value_counts()
+        .sort_index()
+        .reset_index()
+    )
+
+    review_data.columns = [
+        "Review Score",
+        "Count"
+    ]
+
+
+    if len(review_data) > 0:
+
+        fig = px.bar(
+            review_data,
+            x="Review Score",
+            y="Count",
+            title="⭐ Review Scores"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+
+    # AI BUSINESS INSIGHTS
+    # ============================================================
+
+    st.divider()
+
+    st.header("🤖 AI Business Insights")
+
+
+    if revenue_growth > 5:
+
+        st.success(
+            f"📈 Revenue is growing strongly at "
+            f"{revenue_growth:.2f}%."
+        )
+
+    elif revenue_growth < -5:
+
+        st.warning(
+            f"⚠️ Revenue is declining by "
+            f"{abs(revenue_growth):.2f}%."
+        )
+
+    else:
+
+        st.info(
+            f"📊 Revenue is relatively stable "
+            f"at {revenue_growth:.2f}% growth."
+        )
+
+
+    if repeat_customer_rate < 10:
+
+        st.warning(
+            f"🔴 Repeat customer rate is only "
+            f"{repeat_customer_rate:.2f}%. "
+            f"Customer retention is a major opportunity."
+        )
+
+    else:
+
+        st.success(
+            f"🟢 Repeat customer rate is "
+            f"{repeat_customer_rate:.2f}%."
+        )
+
+
+    if late_delivery_rate > 10:
+
+        st.warning(
+            f"🚚 Late delivery rate is "
+            f"{late_delivery_rate:.2f}%. "
+            f"Logistics performance should be reviewed."
+        )
+
+    else:
+
+        st.success(
+            f"🚚 Late delivery rate is "
+            f"{late_delivery_rate:.2f}%."
+        )
+
+
+    if average_review >= 4:
+
+        st.success(
+            f"⭐ Customer satisfaction is strong "
+            f"with an average rating of "
+            f"{average_review:.2f}/5."
+        )
+
+    else:
+
+        st.warning(
+            f"⭐ Average review score is "
+            f"{average_review:.2f}/5."
+        )
+
+
+    # ============================================================
+
+with tab_customer:
+    st.markdown("## 👥 Customer Intelligence")
+    st.caption("Understand customer segments, value, lifetime value and retention.")
+    # CUSTOMER SEGMENTATION
+    # ============================================================
+
+    st.divider()
+
+    st.header("👥 Customer Segmentation")
+
+
+    rfm_base = filtered_master.copy()
+
+    rfm_base[
+        "order_purchase_timestamp"
+    ] = pd.to_datetime(
+        rfm_base[
+            "order_purchase_timestamp"
+        ],
+        errors="coerce"
+    )
+
+
+    rfm_base = rfm_base[
+        [
+            "customer_unique_id",
+            "order_id",
+            "order_purchase_timestamp",
+            "payment_value"
+        ]
+    ].dropna(
+        subset=[
+            "customer_unique_id",
+            "order_purchase_timestamp"
+        ]
+    )
+
+
+    rfm_orders = (
+        rfm_base
+        .drop_duplicates(
+            subset=["order_id"]
+        )
+        .copy()
+    )
+
+
+    if len(rfm_orders) > 0:
+
+        snapshot_date = (
+            rfm_orders[
+                "order_purchase_timestamp"
+            ].max()
+            + pd.Timedelta(days=1)
+        )
+
+        rfm = (
+            rfm_orders
+            .groupby(
+                "customer_unique_id"
+            )
+            .agg(
+                Recency=(
+                    "order_purchase_timestamp",
+                    lambda x:
+                    (
+                        snapshot_date
+                        - x.max()
+                    ).days
+                ),
+                Frequency=(
+                    "order_id",
+                    "nunique"
+                ),
+                Monetary=(
+                    "payment_value",
+                    "sum"
+                )
+            )
+            .reset_index()
+        )
+
+
+        def rfm_score(
+            series,
+            reverse=False
+        ):
+
+            try:
+
+                result = pd.qcut(
+                    series.rank(
+                        method="first"
+                    ),
+                    5,
+                    labels=False
+                ) + 1
+
+                if reverse:
+
+                    result = 6 - result
+
+                return result.astype(int)
+
+            except Exception:
+
+                return pd.Series(
+                    3,
+                    index=series.index
+                )
+
+
+        rfm["R_Score"] = rfm_score(
+            rfm["Recency"],
+            True
+        )
+
+        rfm["F_Score"] = rfm_score(
+            rfm["Frequency"]
+        )
+
+        rfm["M_Score"] = rfm_score(
+            rfm["Monetary"]
+        )
+
+
+        def assign_segment(row):
+
+            if (
+                row["R_Score"] >= 4
+                and row["F_Score"] >= 4
+                and row["M_Score"] >= 4
+            ):
+
+                return "Champions"
+
+            elif (
+                row["R_Score"] >= 3
+                and row["F_Score"] >= 4
+            ):
+
+                return "Loyal Customers"
+
+            elif (
+                row["R_Score"] >= 3
+                and row["F_Score"] >= 2
+            ):
+
+                return "Potential Loyalists"
+
+            elif (
+                row["R_Score"] <= 2
+                and row["F_Score"] >= 2
+            ):
+
+                return "At Risk"
+
+            else:
+
+                return "Others"
+
+
+        rfm["Segment"] = rfm.apply(
+            assign_segment,
+            axis=1
+        )
+
+
+        segment_summary = (
+            rfm["Segment"]
+            .value_counts()
+            .reset_index()
+        )
+
+        segment_summary.columns = [
+            "Segment",
+            "Customers"
+        ]
+
+
+        s1, s2, s3 = st.columns(3)
+
+        s1.metric(
+            "👥 Total Customers",
+            f"{len(rfm):,}"
+        )
+
+        s2.metric(
+            "🏆 Champions",
+            f"{len(rfm[rfm['Segment'] == 'Champions']):,}"
+        )
+
+        s3.metric(
+            "⚠️ At Risk",
+            f"{len(rfm[rfm['Segment'] == 'At Risk']):,}"
+        )
+
+
+        fig = px.bar(
+            segment_summary,
+            x="Segment",
+            y="Customers",
+            text="Customers",
+            title="👥 Customer Segments"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        fig = px.pie(
+            segment_summary,
+            names="Segment",
+            values="Customers",
+            title="📊 Customer Segment Distribution"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+    # ============================================================
+
+    # CUSTOMER VALUE ANALYTICS
+    # ============================================================
+
+    st.divider()
+
+    st.header("💎 Customer Value Analytics")
+
+
+    try:
+
+        customer_value = calculate_customer_value(
+            customers,
+            filtered_orders,
+            filtered_payments
+        )
+
+
+        customer_value_summary = (
+            calculate_customer_value_summary(
+                customer_value
+            )
+        )
+
+
+        cv1, cv2, cv3, cv4 = st.columns(4)
+
+
+        cv1.metric(
+            "👥 Total Customers",
+            f"{int(customer_value_summary['Total Customers']):,}"
+        )
+
+        cv2.metric(
+            "🔄 Repeat Customers",
+            f"{int(customer_value_summary['Repeat Customers']):,}"
+        )
+
+        cv3.metric(
+            "🛒 One-Time Customers",
+            f"{int(customer_value_summary['One-Time Customers']):,}"
+        )
+
+        cv4.metric(
+            "💎 High Value Customers",
+            f"{int(customer_value_summary['High Value Customers']):,}"
+        )
+
+
+        cv5, cv6, cv7, cv8 = st.columns(4)
+
+
+        cv5.metric(
+            "💰 Customer Revenue",
+            f"${customer_value_summary['Total Customer Revenue']:,.2f}"
+        )
+
+        cv6.metric(
+            "💵 Avg Customer Revenue",
+            f"${customer_value_summary['Average Customer Revenue']:,.2f}"
+        )
+
+        cv7.metric(
+            "💎 Avg Estimated CLV",
+            f"${customer_value_summary['Average Estimated CLV']:,.2f}"
+        )
+
+        cv8.metric(
+            "🔄 Repeat Revenue",
+            f"{customer_value_summary['Repeat Revenue Contribution']:.2f}%"
+        )
+
+
+        # --------------------------------------------------------
+        # REPEAT VS ONE-TIME
+        # --------------------------------------------------------
+
+        customer_type_data = (
+            customer_value[
+                "Customer_Type"
+            ]
+            .value_counts()
+            .reset_index()
+        )
+
+        customer_type_data.columns = [
+            "Customer Type",
+            "Customers"
+        ]
+
+
+        fig = px.pie(
+            customer_type_data,
+            names="Customer Type",
+            values="Customers",
+            title="🔄 Repeat vs One-Time Customers"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        # --------------------------------------------------------
+        # VALUE SEGMENTS
+        # --------------------------------------------------------
+
+        value_segments = (
+            customer_value[
+                "Value_Segment"
+            ]
+            .astype(str)
+            .value_counts()
+            .reset_index()
+        )
+
+        value_segments.columns = [
+            "Value Segment",
+            "Customers"
+        ]
+
+
+        fig = px.bar(
+            value_segments,
+            x="Value Segment",
+            y="Customers",
+            text="Customers",
+            title="💎 Customer Value Segments"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        # --------------------------------------------------------
+        # TOP CUSTOMERS
+        # --------------------------------------------------------
+
+        st.subheader(
+            "🏆 Top 20 Customers by Revenue"
+        )
+
+
+        top_customers = (
+            customer_value
+            .head(20)
+            .copy()
+        )
+
+
+        st.dataframe(
+            top_customers[
+                [
+                    "customer_unique_id",
+                    "Total_Revenue",
+                    "Total_Orders",
+                    "Average_Order_Value",
+                    "Estimated_CLV",
+                    "Customer_Type",
+                    "Value_Segment"
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True
+        )
+
+
+    except Exception as e:
+
+        st.warning(
+            "Customer Value Analytics could not be displayed."
+        )
+
+        st.caption(
+            f"Technical detail: {e}"
+        )
+
+
+    # ============================================================
+
+    # CUSTOMER RETENTION & COHORT ANALYTICS
+    # ============================================================
+
+    st.divider()
+
+    st.header("📅 Customer Retention & Cohort Analytics")
+
+    st.write(
+        "Analyze customer cohorts, returning customers, monthly activity "
+        "and retention performance."
+    )
+
+    try:
+
+        (
+            retention_customer_orders,
+            cohort_data,
+            retention_matrix,
+            monthly_customer_summary,
+            new_returning
+        ) = calculate_customer_retention(
+            customers,
+            filtered_orders
+        )
+
+        retention_metrics = calculate_retention_metrics(
+            retention_customer_orders,
+            cohort_data,
+            retention_matrix,
+            monthly_customer_summary
+        )
+
+        rt1, rt2, rt3, rt4 = st.columns(4)
+
+        rt1.metric(
+            "👥 Customers",
+            f"{int(safe_float(retention_metrics.get('Total Customers', 0))):,}"
+        )
+
+        rt2.metric(
+            "🔄 Returning Customers",
+            f"{int(safe_float(retention_metrics.get('Returning Customers', 0))):,}"
+        )
+
+        rt3.metric(
+            "📈 Returning Rate",
+            f"{safe_float(retention_metrics.get('Returning Customer Rate', 0)):.2f}%"
+        )
+
+        rt4.metric(
+            "📅 Cohorts",
+            f"{int(safe_float(retention_metrics.get('Total Cohorts', 0))):,}"
+        )
+
+        rt5, rt6, rt7, rt8 = st.columns(4)
+
+        rt5.metric(
+            "📊 Avg Retention",
+            f"{safe_float(retention_metrics.get('Average Retention Rate', 0)):.2f}%"
+        )
+
+        rt6.metric(
+            "👥 Latest Active",
+            f"{int(safe_float(retention_metrics.get('Latest Active Customers', 0))):,}"
+        )
+
+        rt7.metric(
+            "🆕 Latest New",
+            f"{int(safe_float(retention_metrics.get('Latest New Customers', 0))):,}"
+        )
+
+        rt8.metric(
+            "🔄 Latest Returning",
+            f"{int(safe_float(retention_metrics.get('Latest Returning Customers', 0))):,}"
+        )
+
+        st.subheader("🆕 New vs Returning Customers")
+
+        if len(monthly_customer_summary) > 0:
+
+            monthly_plot = monthly_customer_summary.copy()
+            monthly_plot["Month"] = monthly_plot["Month"].astype(str)
+
+            trend_data = monthly_plot[
+                ["Month", "New_Customers", "Returning_Customers"]
+            ].melt(
+                id_vars="Month",
+                value_vars=["New_Customers", "Returning_Customers"],
+                var_name="Customer Type",
+                value_name="Customers"
+            )
+
+            trend_data["Customer Type"] = trend_data["Customer Type"].replace({
+                "New_Customers": "New Customers",
+                "Returning_Customers": "Returning Customers"
+            })
+
+            fig = px.line(
+                trend_data,
+                x="Month",
+                y="Customers",
+                color="Customer Type",
+                markers=True,
+                title="📈 New vs Returning Customer Trend"
+            )
+
+            fig.update_layout(
+                xaxis_title="Month",
+                yaxis_title="Customers",
+                hovermode="x unified"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("👥 Monthly Active Customers")
+
+        if len(monthly_customer_summary) > 0:
+
+            active_data = monthly_customer_summary.copy()
+            active_data["Month"] = active_data["Month"].astype(str)
+
+            fig = px.bar(
+                active_data,
+                x="Month",
+                y="Active_Customers",
+                text="Active_Customers",
+                title="👥 Monthly Active Customers"
+            )
+
+            fig.update_layout(
+                xaxis_title="Month",
+                yaxis_title="Active Customers"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("🔄 Returning Customer Rate")
+
+        if len(monthly_customer_summary) > 0:
+
+            rate_data = monthly_customer_summary.copy()
+            rate_data["Month"] = rate_data["Month"].astype(str)
+
+            fig = px.line(
+                rate_data,
+                x="Month",
+                y="Returning_Customer_Rate",
+                markers=True,
+                title="📈 Monthly Returning Customer Rate"
+            )
+
+            fig.update_layout(
+                xaxis_title="Month",
+                yaxis_title="Returning Customer Rate (%)",
+                hovermode="x unified"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("🔥 Cohort Retention Heatmap")
+
+        if not retention_matrix.empty:
+
+            heatmap_data = retention_matrix.copy()
+            heatmap_data.index = heatmap_data.index.astype(str)
+            heatmap_data.columns = [
+                f"Month {int(col)}"
+                for col in heatmap_data.columns
+            ]
+
+            fig = px.imshow(
+                heatmap_data,
+                text_auto=".1f",
+                aspect="auto",
+                labels={
+                    "x": "Months Since First Purchase",
+                    "y": "Cohort Month",
+                    "color": "Retention %"
+                },
+                title="🔥 Customer Cohort Retention (%)"
+            )
+
+            fig.update_layout(height=650)
+
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("📋 Cohort Retention Data")
+
+        if len(cohort_data) > 0:
+
+            cohort_display = cohort_data.copy()
+            cohort_display["Cohort_Month"] = cohort_display["Cohort_Month"].astype(str)
+            cohort_display["Retention_Rate"] = (
+                cohort_display["Retention_Rate"].round(2)
+            )
+
+            st.dataframe(
+                cohort_display,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        st.subheader("📊 Monthly Customer Activity")
+
+        if len(monthly_customer_summary) > 0:
+
+            monthly_display = monthly_customer_summary.copy()
+            monthly_display["Month"] = monthly_display["Month"].astype(str)
+            monthly_display["Returning_Customer_Rate"] = (
+                monthly_display["Returning_Customer_Rate"].round(2)
+            )
+
+            st.dataframe(
+                monthly_display,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        st.subheader("💡 Retention Insights")
+
+        returning_rate = safe_float(
+            retention_metrics.get("Returning Customer Rate", 0)
+        )
+
+        average_retention = safe_float(
+            retention_metrics.get("Average Retention Rate", 0)
+        )
+
+        if returning_rate < 5:
+            st.warning(
+                f"🔴 Returning customer rate is only {returning_rate:.2f}%. "
+                "Focus on loyalty programs, personalized offers and "
+                "post-purchase engagement."
+            )
+        elif returning_rate < 15:
+            st.info(
+                f"🟡 Returning customer rate is {returning_rate:.2f}%. "
+                "There is room to strengthen customer retention."
+            )
+        else:
+            st.success(
+                f"🟢 Returning customer rate is {returning_rate:.2f}%. "
+                "Customer repeat behavior is relatively strong."
+            )
+
+        if average_retention < 5:
+            st.warning(
+                f"📉 Average observed cohort retention is "
+                f"{average_retention:.2f}%. Retention campaigns should be prioritized."
+            )
+        elif average_retention < 15:
+            st.info(
+                f"📊 Average observed cohort retention is "
+                f"{average_retention:.2f}%."
+            )
+        else:
+            st.success(
+                f"📈 Average observed cohort retention is "
+                f"{average_retention:.2f}%."
+            )
+
+    except Exception as e:
+
+        st.warning(
+            "Customer Retention & Cohort Analytics could not be displayed."
+        )
+
+        st.caption(f"Technical detail: {e}")
+
+
+
+    # ============================================================
+
+with tab_product:
+    st.markdown("## 📦 Product & Seller Intelligence")
+    st.caption("Identify high-performing categories, products and sellers.")
+    # PRODUCT & SELLER PERFORMANCE
+    # ============================================================
+
+    st.divider()
+
+    st.header("📦 Product & Seller Performance")
+
+
+    try:
+
+        (
+            product_data,
+            category_performance,
+            product_performance
+        ) = analyze_product_performance(
+            filtered_orders,
+            order_items[
+                order_items["order_id"].isin(
+                    filtered_order_ids
+                )
+            ],
+            filtered_payments,
+            products
+        )
+
+
+        seller_performance = (
+            analyze_seller_performance(
+                filtered_orders,
+                order_items[
+                    order_items["order_id"].isin(
+                        filtered_order_ids
+                    )
+                ]
+            )
+        )
+
+
+        product_metrics = (
+            calculate_product_seller_metrics(
+                category_performance,
+                product_performance,
+                seller_performance
+            )
+        )
+
+
+        p1, p2, p3, p4 = st.columns(4)
+
+
+        p1.metric(
+            "📦 Total Products",
+            f"{product_metrics['Total Products']:,}"
+        )
+
+        p2.metric(
+            "🗂 Categories",
+            f"{product_metrics['Total Categories']:,}"
+        )
+
+        p3.metric(
+            "🏪 Total Sellers",
+            f"{product_metrics['Total Sellers']:,}"
+        )
+
+        p4.metric(
+            "🏆 Top Category",
+            str(product_metrics["Top Category"])
+        )
+
+
+        # --------------------------------------------------------
+        # CATEGORY
+        # --------------------------------------------------------
+
+        st.subheader(
+            "🏆 Top Product Categories"
+        )
+
+
+        top_categories = (
+            category_performance
+            .head(10)
+            .copy()
+        )
+
+
+        if len(top_categories) > 0:
+
+            fig = px.bar(
+                top_categories,
+                x="Revenue",
+                y="product_category_name",
+                orientation="h",
+                text="Revenue",
+                title="🏆 Top 10 Categories by Revenue"
+            )
+
+            fig.update_layout(
+                yaxis={
+                    "categoryorder":
+                    "total ascending"
+                }
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # --------------------------------------------------------
+        # PRODUCTS
+        # --------------------------------------------------------
+
+        st.subheader(
+            "📦 Top Products"
+        )
+
+
+        top_products = (
+            product_performance
+            .head(10)
+            .copy()
+        )
+
+
+        if len(top_products) > 0:
+
+            top_products["Product"] = (
+                top_products["product_id"]
+                .str[:12]
+                + "..."
+            )
+
+            fig = px.bar(
+                top_products,
+                x="Revenue",
+                y="Product",
+                orientation="h",
+                text="Revenue",
+                title="📦 Top 10 Products by Revenue"
+            )
+
+            fig.update_layout(
+                yaxis={
+                    "categoryorder":
+                    "total ascending"
+                }
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # --------------------------------------------------------
+        # SELLERS
+        # --------------------------------------------------------
+
+        st.subheader(
+            "🏪 Top Sellers"
+        )
+
+
+        top_sellers = (
+            seller_performance
+            .head(10)
+            .copy()
+        )
+
+
+        if len(top_sellers) > 0:
+
+            top_sellers["Seller"] = (
+                top_sellers["seller_id"]
+                .str[:12]
+                + "..."
+            )
+
+            fig = px.bar(
+                top_sellers,
+                x="Revenue",
+                y="Seller",
+                orientation="h",
+                text="Revenue",
+                title="🏪 Top 10 Sellers by Revenue"
+            )
+
+            fig.update_layout(
+                yaxis={
+                    "categoryorder":
+                    "total ascending"
+                }
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+    except Exception as e:
+
+        st.warning(
+            "Product & Seller Analysis could not be displayed."
+        )
+
+        st.caption(
+            f"Technical detail: {e}"
+        )
+
+
+    # ============================================================
+
+with tab_geo:
+    st.markdown("## 🌎 Geographic Intelligence")
+    st.caption("Compare state-level revenue, customer concentration and delivery performance.")
+    # GEOGRAPHIC & SELLER INTELLIGENCE
+    # ============================================================
+
+    st.divider()
+
+    st.header(
+        "🌎 Geographic & Seller Intelligence"
+    )
+
+    st.write(
+        "State-level revenue, customers, orders, seller and delivery performance."
+    )
+
+
+    try:
+
+        (
+            state_performance,
+            seller_state_performance,
+            delivery_state_performance
+        ) = analyze_geographic_performance(
+            customers,
+            filtered_orders,
+            filtered_payments,
+            order_items[
+                order_items["order_id"].isin(
+                    filtered_order_ids
+                )
+            ],
+            sellers
+        )
+
+
+        geographic_metrics = (
+            calculate_geographic_metrics(
+                state_performance,
+                seller_state_performance
+            )
+        )
+
+
+        # ========================================================
+        # GEOGRAPHIC KPI CARDS
+        # ========================================================
+
+        g1, g2, g3, g4 = st.columns(4)
+
+
+        g1.metric(
+            "🌎 States",
+            f"{int(geographic_metrics['Total States']):,}"
+        )
+
+
+        g2.metric(
+            "🥇 Top State",
+            str(
+                geographic_metrics[
+                    "Top State"
+                ]
+            )
+        )
+
+
+        g3.metric(
+            "💰 Top State Revenue",
+            f"${safe_float(geographic_metrics['Top State Revenue']):,.2f}"
+        )
+
+
+        g4.metric(
+            "🏪 Top Seller Revenue",
+            f"${safe_float(geographic_metrics['Top Seller Revenue']):,.2f}"
+        )
+
+
+        # ========================================================
+        # STATE REVENUE
+        # ========================================================
+
+        st.subheader(
+            "💰 Revenue by State"
+        )
+
+
+        top_state_revenue = (
+            state_performance
+            .head(15)
+            .copy()
+        )
+
+
+        if len(top_state_revenue) > 0:
+
+            fig = px.bar(
+                top_state_revenue,
+                x="customer_state",
+                y="Revenue",
+                text="Revenue",
+                title="🏆 Top States by Revenue"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ========================================================
+        # STATE CUSTOMER DISTRIBUTION
+        # ========================================================
+
+        st.subheader(
+            "👥 Customers by State"
+        )
+
+
+        top_state_customers = (
+            state_performance
+            .sort_values(
+                "Customers",
+                ascending=False
+            )
+            .head(15)
+            .copy()
+        )
+
+
+        if len(top_state_customers) > 0:
+
+            fig = px.bar(
+                top_state_customers,
+                x="customer_state",
+                y="Customers",
+                text="Customers",
+                title="👥 Top States by Customers"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ========================================================
+        # REVENUE SHARE
+        # ========================================================
+
+        st.subheader(
+            "📊 State Revenue Contribution"
+        )
+
+
+        revenue_share_data = (
+            state_performance
+            .sort_values(
+                "Revenue",
+                ascending=False
+            )
+            .head(10)
+        )
+
+
+        fig = px.pie(
+            revenue_share_data,
+            names="customer_state",
+            values="Revenue",
+            title="📊 Revenue Share — Top 10 States"
+        )
+
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        # ========================================================
+        # AVERAGE ORDER VALUE
+        # ========================================================
+
+        st.subheader(
+            "💳 Average Order Value by State"
+        )
+
+
+        aov_data = (
+            state_performance
+            .sort_values(
+                "Average_Order_Value",
+                ascending=False
+            )
+            .head(15)
+            .copy()
+        )
+
+
+        fig = px.bar(
+            aov_data,
+            x="customer_state",
+            y="Average_Order_Value",
+            text="Average_Order_Value",
+            title="💳 Highest Average Order Value by State"
+        )
+
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+        # ========================================================
+        # DELIVERY PERFORMANCE
+        # ========================================================
+
+        st.subheader(
+            "🚚 Delivery Performance by State"
+        )
+
+
+        delivery_chart_data = (
+            delivery_state_performance
+            .sort_values(
+                "Late_Delivery_Rate",
+                ascending=False
+            )
+            .head(15)
+            .copy()
+        )
+
+
+        if len(delivery_chart_data) > 0:
+
+            fig = px.bar(
+                delivery_chart_data,
+                x="customer_state",
+                y="Late_Delivery_Rate",
+                text="Late_Delivery_Rate",
+                title="⚠️ States with Highest Late Delivery Rate"
+            )
+
+            fig.update_layout(
+                yaxis_title="Late Delivery Rate (%)"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ========================================================
+        # DELIVERY TABLE
+        # ========================================================
+
+        st.subheader(
+            "📋 Delivery Performance Table"
+        )
+
+
+        delivery_display = (
+            delivery_state_performance
+            .sort_values(
+                "Late_Delivery_Rate",
+                ascending=False
+            )
+            .copy()
+        )
+
+
+        if len(delivery_display) > 0:
+
+            delivery_display[
+                "Average_Delivery_Days"
+            ] = delivery_display[
+                "Average_Delivery_Days"
+            ].round(2)
+
+            delivery_display[
+                "Late_Delivery_Rate"
+            ] = delivery_display[
+                "Late_Delivery_Rate"
+            ].round(2)
+
+
+            st.dataframe(
+                delivery_display,
+                use_container_width=True,
+                hide_index=True
+            )
+
+
+        # ========================================================
+        # SELLER PERFORMANCE BY STATE
+        # ========================================================
+
+        st.subheader(
+            "🏪 Seller Performance by State"
+        )
+
+
+        top_state_sellers = (
+            seller_state_performance
+            .head(15)
+            .copy()
+        )
+
+
+        if len(top_state_sellers) > 0:
+
+            top_state_sellers["Seller"] = (
+                top_state_sellers[
+                    "seller_id"
+                ]
+                .str[:12]
+                + "..."
+            )
+
+
+            fig = px.bar(
+                top_state_sellers,
+                x="Revenue",
+                y="Seller",
+                color="customer_state",
+                orientation="h",
+                title="🏪 Top Seller-State Revenue"
+            )
+
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+        # ========================================================
+        # STATE PERFORMANCE TABLE
+        # ========================================================
+
+        st.subheader(
+            "📋 State Performance Table"
+        )
+
+
+        state_display = state_performance.copy()
+
+
+        state_display["Revenue"] = (
+            state_display["Revenue"]
+            .round(2)
+        )
+
+        state_display["Average_Order_Value"] = (
+            state_display[
+                "Average_Order_Value"
+            ]
+            .round(2)
+        )
+
+        state_display["Revenue_Share"] = (
+            state_display[
+                "Revenue_Share"
+            ]
+            .round(2)
+        )
+
+
+        if "Average_Delivery_Days" in state_display.columns:
+
+            state_display[
+                "Average_Delivery_Days"
+            ] = state_display[
+                "Average_Delivery_Days"
+            ].round(2)
+
+
+        if "Late_Delivery_Rate" in state_display.columns:
+
+            state_display[
+                "Late_Delivery_Rate"
+            ] = state_display[
+                "Late_Delivery_Rate"
+            ].round(2)
+
+
+        st.dataframe(
+            state_display,
+            use_container_width=True,
+            hide_index=True
+        )
+
+
+        # ========================================================
+        # GEOGRAPHIC INSIGHTS
+        # ========================================================
+
+        st.subheader(
+            "💡 Geographic Business Insights"
+        )
+
+
+        if len(state_performance) > 0:
+
+            top_state = state_performance.iloc[0]
+
+            st.success(
+                f"🥇 **Top Revenue State:** "
+                f"{top_state['customer_state']} generated "
+                f"${top_state['Revenue']:,.2f}, representing "
+                f"{top_state['Revenue_Share']:.2f}% of total revenue."
+            )
+
+
+            top_customer_state = (
+                state_performance
+                .sort_values(
+                    "Customers",
+                    ascending=False
+                )
+                .iloc[0]
+            )
+
+
+            st.info(
+                f"👥 **Largest Customer Base:** "
+                f"{top_customer_state['customer_state']} "
+                f"has "
+                f"{int(top_customer_state['Customers']):,} customers."
+            )
+
+
+        if len(delivery_state_performance) > 0:
+
+            worst_delivery = (
+                delivery_state_performance
+                .sort_values(
+                    "Late_Delivery_Rate",
+                    ascending=False
+                )
+                .iloc[0]
+            )
+
+
+            st.warning(
+                f"⚠️ **Delivery Attention Required:** "
+                f"{worst_delivery['customer_state']} has the highest "
+                f"late delivery rate at "
+                f"{worst_delivery['Late_Delivery_Rate']:.2f}%."
+            )
+
+
+    except Exception as e:
+
+        st.warning(
+            "Geographic Intelligence could not be displayed."
+        )
+
+        st.caption(
+            f"Technical detail: {e}"
+        )
+
+
+
+    # ============================================================
+
+with tab_forecast:
+    st.markdown("## 🔮 Revenue Forecasting")
+    st.caption("Compare historical revenue with the next six months of forecasted revenue.")
+    # REVENUE FORECAST
+    # ============================================================
+
+    st.divider()
+
+    st.header("🔮 Revenue Forecast")
+
+
+    forecast_source = filtered_master.copy()
+
+    forecast_source[
+        "order_purchase_timestamp"
+    ] = pd.to_datetime(
+        forecast_source[
+            "order_purchase_timestamp"
+        ],
+        errors="coerce"
+    )
+
+
+    forecast_source = (
+        forecast_source[
+            [
+                "order_id",
+                "order_purchase_timestamp",
+                "payment_value"
+            ]
+        ]
+        .drop_duplicates(
+            subset=["order_id"]
+        )
+        .dropna()
+    )
+
+
+    if len(forecast_source) > 0:
+
+        forecast_source["Month"] = (
+            forecast_source[
+                "order_purchase_timestamp"
+            ]
+            .dt.to_period("M")
+            .dt.to_timestamp()
+        )
+
+        monthly_forecast = (
+            forecast_source
+            .groupby("Month")[
+                "payment_value"
+            ]
+            .sum()
+            .reset_index()
+            .sort_values("Month")
+        )
+
+
+        if len(monthly_forecast) >= 6:
+
+            monthly_forecast[
+                "Month_Number"
+            ] = np.arange(
+                len(monthly_forecast)
+            )
+
+            slope, intercept = np.polyfit(
+                monthly_forecast["Month_Number"],
+                monthly_forecast["payment_value"],
+                1
+            )
+
+            future_numbers = np.arange(
+                len(monthly_forecast),
+                len(monthly_forecast) + 6
+            )
+
+            future_values = (
+                slope * future_numbers
+                + intercept
+            )
+
+            last_month = monthly_forecast[
+                "Month"
+            ].max()
+
+            future_months = pd.date_range(
+                start=(
+                    last_month
+                    + pd.DateOffset(months=1)
+                ),
+                periods=6,
+                freq="MS"
+            )
+
+            forecast_df = pd.DataFrame({
+                "Month": future_months,
+                "Forecast Revenue": future_values
+            })
+
+
+            fig = go.Figure()
+
+            fig.add_trace(
+                go.Scatter(
+                    x=monthly_forecast["Month"],
+                    y=monthly_forecast["payment_value"],
+                    mode="lines+markers",
+                    name="Actual Revenue"
+                )
+            )
+
+            fig.add_trace(
+                go.Scatter(
+                    x=forecast_df["Month"],
+                    y=forecast_df["Forecast Revenue"],
+                    mode="lines+markers",
+                    name="Forecast Revenue",
+                    line=dict(dash="dash")
+                )
+            )
+
+            fig.update_layout(
+                title="📈 Revenue Forecast — Next 6 Months",
+                xaxis_title="Month",
+                yaxis_title="Revenue ($)",
+                hovermode="x unified",
+                height=500
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+
+            st.subheader(
+                "📅 Forecast Values"
+            )
+
+            forecast_display = forecast_df.copy()
+
+            forecast_display["Month"] = (
+                forecast_display["Month"]
+                .dt.strftime("%Y-%m")
+            )
+
+            forecast_display[
+                "Forecast Revenue"
+            ] = forecast_display[
+                "Forecast Revenue"
+            ].round(2)
+
+            st.dataframe(
+                forecast_display,
+                use_container_width=True,
+                hide_index=True
+            )
+
+
+    # ============================================================
+
+with tab_actions:
+    st.markdown("## 🤖 Actions & Business Summary")
+    st.caption("Turn the analytics into practical business decisions.")
+    # BUSINESS RECOMMENDATIONS
+    # ============================================================
+
+    st.divider()
+
+    st.header(
+        "💡 Recommended Business Actions"
+    )
+
+
+    recommendations = []
+
+
+    if revenue_growth < 0:
+
+        recommendations.append(
+            "📉 Investigate declining revenue by state, product category and customer segment."
+        )
+
+
+    if repeat_customer_rate < 10:
+
+        recommendations.append(
+            "🎯 Launch loyalty campaigns to increase repeat purchases."
+        )
+
+
+    if late_delivery_rate > 10:
+
+        recommendations.append(
+            "🚚 Improve logistics and seller fulfillment to reduce late deliveries."
+        )
+
+
+    if average_review < 4:
+
+        recommendations.append(
+            "⭐ Investigate low-rated orders and improve customer experience."
+        )
+
+
+    if len(delivery_state_performance) > 0:
+
+        worst_rate = (
+            delivery_state_performance[
+                "Late_Delivery_Rate"
+            ].max()
+        )
+
+        if worst_rate > 20:
+
+            recommendations.append(
+                "⚠️ Focus logistics improvement efforts on states with late-delivery rates above 20%."
+            )
+
+
+    if len(state_performance) > 0:
+
+        top_state_share = (
+            state_performance.iloc[0][
+                "Revenue_Share"
+            ]
+        )
+
+        if top_state_share > 30:
+
+            recommendations.append(
+                "🌎 Revenue is highly concentrated in the leading state. Expand marketing into other high-potential regions."
+            )
+
+
+    if len(recommendations) == 0:
+
+        recommendations.append(
+            "✅ Current business indicators are healthy. Continue monitoring revenue, customers, products and operations."
+        )
+
+
+    for recommendation in recommendations:
+
+        st.success(
+            recommendation
+        )
+
+
+    # ============================================================
+
+    # FINAL SUMMARY
+    # ============================================================
+
+    st.divider()
+
+    st.header(
+        "📌 Business Intelligence Summary"
+    )
+
+
+    summary1, summary2 = st.columns(2)
+
+
+    with summary1:
+
+        st.markdown(
+            f"""
+    ### 📊 Business Performance
+
+    - 💰 Revenue: **${revenue:,.2f}**
+    - 📦 Orders: **{order_count:,}**
+    - 👥 Customers: **{customer_count:,}**
+    - 💳 Average Order: **${average_order:,.2f}**
+    - 📈 Revenue Growth: **{revenue_growth:.2f}%**
+    - 📦 Order Growth: **{order_growth:.2f}%**
     """
-🚀 AI Business Intelligence Platform
+        )
 
-Built using:
 
-• Python
-• Pandas
-• Plotly
-• Streamlit
+    with summary2:
 
-Dataset:
+        st.markdown(
+            f"""
+    ### 🤖 Customer & Operations
 
-Olist Brazilian E-Commerce
-"""
-)
+    - 🔄 Repeat Customer Rate: **{repeat_customer_rate:.2f}%**
+    - ⭐ Average Review: **{average_review:.2f}/5**
+    - 🚚 Average Delivery: **{average_delivery:.1f} days**
+    - 🚨 Late Delivery: **{late_delivery_rate:.2f}%**
+    - ⭐ 5-Star Reviews: **{five_star_percentage:.2f}%**
+    - 👥 Repeat Customers: **{int(repeat_customers):,}**
+    """
+        )
+
+
+    # ============================================================
+
+
+# ============================================================
+# DASHBOARD FOOTER
+# ============================================================
+
+st.sidebar.divider()
+st.sidebar.success("✅ Dashboard Loaded Successfully")
+st.sidebar.caption("🤖 AI Business Intelligence Platform")
+st.sidebar.caption("📊 Customer • Product • Seller • Geographic Analytics")
+st.sidebar.caption("🔮 Forecasting • Retention • Customer Value")

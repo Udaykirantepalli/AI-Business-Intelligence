@@ -112,3 +112,22 @@ def order_status_chart(orders):
     )
 
     return fig
+def revenue_forecast_chart(forecast_data):
+    import plotly.express as px
+
+    fig = px.line(
+        forecast_data,
+        x="Month",
+        y="Revenue",
+        color="Type",
+        markers=True,
+        title="📈 Revenue Forecast"
+    )
+
+    fig.update_layout(
+        xaxis_title="Month",
+        yaxis_title="Revenue",
+        hovermode="x unified"
+    )
+
+    return fig
