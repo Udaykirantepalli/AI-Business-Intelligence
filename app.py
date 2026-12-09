@@ -579,13 +579,14 @@ def download_csv_button(df, filename, label="⬇️ Download CSV"):
 # MAIN DASHBOARD NAVIGATION
 # ============================================================
 
-tab_overview, tab_customer, tab_product, tab_geo, tab_forecast, tab_actions = st.tabs([
+tab_overview, tab_customer, tab_product, tab_geo, tab_forecast, tab_actions, tab_upload = st.tabs([
     "🏠 Executive Overview",
     "👥 Customer Intelligence",
     "📦 Product & Seller",
     "🌎 Geographic Intelligence",
     "🔮 Forecasting",
     "🤖 Actions & Summary",
+    "📤 Upload & Planning",
 ])
 
 with tab_overview:
@@ -2385,6 +2386,167 @@ with tab_forecast:
         st.caption("Short history and one holdout limit certainty; prediction intervals are not calculated.")
 
     # ============================================================
+
+
+with tab_upload:
+    st.markdown("## 📤 Upload Your Business Data")
+    st.caption("Upload a sales CSV, map its columns, then review inventory, staffing, and budget estimates.")
+    template = pd.DataFrame(columns=[
+        "date", "order_id", "product", "quantity", "revenue",
+        "stock_on_hand", "row_cost"
+    ])
+    st.download_button(
+        "Download CSV template", template.to_csv(index=False),
+        file_name="business_sales_template.csv", mime="text/csv"
+    )
+    upload = st.file_uploader("Upload sales or order data (CSV)", type=["csv"])
+    if upload is None:
+        st.info(
+            "Required fields: a date and revenue amount. Product, quantity, "
+            "stock, cost, and order ID columns enable the related planning outputs."
+        )
+    else:
+        try:
+            raw_upload = pd.read_csv(upload)
+            if raw_upload.empty or len(raw_upload.columns) < 2:
+                st.error("The CSV needs column headers and at least one data row.")
+            else:
+                st.write("Preview", raw_upload.head(8))
+                cols = raw_upload.columns.tolist()
+                def guess(names, fallback=None):
+                    lowered = {str(c).strip().lower().replace(" ", "_"): c for c in cols}
+                    return next((lowered[n] for n in names if n in lowered), fallback)
+                blank = "— Not mapped —"
+                def column_picker(label, aliases, key, required=False):
+                    options = cols if required else [blank] + cols
+                    default = guess(aliases)
+                    index = options.index(default) if default in options else 0
+                    return st.selectbox(label, options, index=index, key=key)
+                m1, m2 = st.columns(2)
+                date_col = m1.selectbox("Date column (required)", cols,
+                    index=cols.index(guess(["date","order_date","purchase_date","timestamp"], cols[0])), key="upload_date")
+                revenue_col = m2.selectbox("Revenue column (required)", cols,
+                    index=cols.index(guess(["revenue","sales","sales_amount","total","payment_value"], cols[0])), key="upload_revenue")
+                m3, m4, m5 = st.columns(3)
+                product_col = m3.selectbox("Product / SKU (optional)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["product","sku","product_id","item"])) if guess(["product","sku","product_id","item"]) in cols else 0,key="upload_product")
+                units_col = m4.selectbox("Quantity sold (optional)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["quantity","qty","units","units_sold"])) if guess(["quantity","qty","units","units_sold"]) in cols else 0,key="upload_units")
+                stock_col = m5.selectbox("Current stock (optional)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["stock_on_hand","current_stock","inventory","stock"])) if guess(["stock_on_hand","current_stock","inventory","stock"]) in cols else 0,key="upload_stock")
+                m6, m7 = st.columns(2)
+                cost_col = m6.selectbox("Row cost / expense amount (optional)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["row_cost","cost","expense","cost_amount"])) if guess(["row_cost","cost","expense","cost_amount"]) in cols else 0,key="upload_cost")
+                order_col = m7.selectbox("Order ID (optional)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["order_id","order","invoice","transaction_id"])) if guess(["order_id","order","invoice","transaction_id"]) in cols else 0,key="upload_order")
+                product_col = None if product_col == blank else product_col
+                units_col = None if units_col == blank else units_col
+                stock_col = None if stock_col == blank else stock_col
+                cost_col = None if cost_col == blank else cost_col
+                order_col = None if order_col == blank else order_col
+                from src.uploaded_business_data import (
+                    normalize_uploaded_sales, monthly_revenue, inventory_plan,
+                    staffing_plan, budget_plan
+                )
+                try:
+                    uploaded, upload_info = normalize_uploaded_sales(
+                        raw_upload, date_col, revenue_col, product_col,
+                        units_col, stock_col, cost_col, order_col
+                    )
+                    uploaded.attrs["has_order_id"] = upload_info["has_order_id"]
+                    st.success(
+                        f"Using {upload_info['valid_rows']:,} valid rows "
+                        f"from {upload_info['input_rows']:,}. "
+                        f"Skipped {upload_info['dropped_rows']:,} invalid rows."
+                    )
+                    monthly_upload = monthly_revenue(uploaded)
+                    st.subheader("Revenue planning")
+                    horizon_choices = supported_horizons(len(monthly_upload))
+                    if not horizon_choices:
+                        horizon_choices = [3]
+                        st.info(
+                            "This file has fewer than 18 months. A 3-month trend preview "
+                            "is shown; LightGBM needs more history."
+                        )
+                    horizon = st.selectbox("Planning horizon", horizon_choices,
+                        format_func=lambda n: f"{n} months", key="upload_horizon")
+                    forecast_result = evaluate_and_forecast(monthly_upload, horizon)
+                    if forecast_result["warning"]:
+                        st.caption(forecast_result["warning"])
+                    chart = go.Figure()
+                    chart.add_trace(go.Scatter(x=monthly_upload.Month,y=monthly_upload.Revenue,
+                        mode="lines+markers",name="Uploaded actual revenue"))
+                    chart.add_trace(go.Scatter(x=forecast_result["baseline_future"].Month,
+                        y=forecast_result["baseline_future"].Revenue,mode="lines+markers",
+                        name="Trend estimate",line=dict(dash="dash")))
+                    if not forecast_result["lightgbm_future"].empty:
+                        chart.add_trace(go.Scatter(x=forecast_result["lightgbm_future"].Month,
+                            y=forecast_result["lightgbm_future"].Revenue,mode="lines+markers",
+                            name="LightGBM estimate",line=dict(dash="dot")))
+                    chart.update_layout(title="Uploaded revenue and future estimates",
+                        xaxis_title="Month",yaxis_title="Revenue (CSV units)",hovermode="x unified")
+                    st.plotly_chart(chart,use_container_width=True)
+                    st.dataframe(forecast_result["metrics"].round(3),
+                        use_container_width=True,hide_index=True)
+                    future = (forecast_result["lightgbm_future"]
+                        if forecast_result["best_model"] == "LightGBM"
+                        else forecast_result["baseline_future"])
+                    st.caption(
+                        f"Lowest-MAE holdout model: {forecast_result['best_model']}. "
+                        "These are planning estimates, not guaranteed results."
+                    )
+
+                    st.subheader("Inventory")
+                    if upload_info["has_product"] and upload_info["has_units"]:
+                        c1,c2,c3=st.columns(3)
+                        lead=c1.number_input("Supplier lead time (days)",min_value=0,value=14,key="upload_lead")
+                        review=c2.number_input("Days until next review",min_value=0,value=7,key="upload_review")
+                        safety=c3.number_input("Extra safety stock (days)",min_value=0,value=14,key="upload_safety")
+                        inventory = inventory_plan(uploaded,lead,review,safety)
+                        if not upload_info["has_stock"]:
+                            st.info("Stock was not mapped. Target stock is shown; map current stock to calculate reorder quantities.")
+                        st.dataframe(inventory.round(1),use_container_width=True,hide_index=True)
+                    else:
+                        st.info("Map both a product/SKU and quantity column to calculate product-level stock targets.")
+
+                    st.subheader("Staffing")
+                    capacity=st.number_input(
+                        "Monthly workload one worker can handle (orders or units)",
+                        min_value=1,value=100,step=10,key="upload_capacity"
+                    )
+                    staff=staffing_plan(uploaded,capacity)
+                    s1,s2=st.columns(2)
+                    s1.metric("Recent average monthly workload",
+                        f"{staff['monthly_workload']:,.1f} {staff['workload_label']}")
+                    s2.metric("Estimated workers at entered capacity",
+                        f"{staff['workers']:,}")
+                    st.caption(
+                        f"Based on the most recent {staff['months_used']} month(s). "
+                        "Set worker capacity to match your operation; this is a workload estimate."
+                    )
+
+                    st.subheader("Budget")
+                    allocation_pct=st.number_input(
+                        "Planned operating budget as % of forecast revenue",
+                        min_value=0.0,max_value=100.0,value=0.0,step=5.0,key="upload_budget_pct"
+                    )
+                    budget=budget_plan(future,allocation_pct,uploaded)
+                    b1,b2,b3=st.columns(3)
+                    b1.metric("Forecast revenue across horizon",
+                        f"{budget['forecast_revenue']:,.2f}")
+                    b2.metric("Budget at entered allocation",
+                        f"{budget['planned_budget']:,.2f}")
+                    if budget["cost_estimate"] is not None:
+                        b3.metric("Estimated costs / gross amount",
+                            f"{budget['cost_estimate']:,.2f} / {budget['gross_estimate']:,.2f}")
+                    elif allocation_pct == 0:
+                        st.info("Enter a budget percentage or map a row cost column to estimate a budget or gross amount.")
+                    else:
+                        st.caption("The budget uses your entered percentage. Map row costs to estimate gross amount.")
+                except ValueError as exc:
+                    st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Could not read this CSV: {exc}")
 
 
 with tab_actions:

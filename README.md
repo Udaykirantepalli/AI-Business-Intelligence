@@ -20,3 +20,10 @@ Place Olist CSVs in `Data/Raw/`; existing screenshots are in `Screenshots/`.
 
 ## Limitations and next steps
 A few dozen monthly observations make metrics and forecasts sensitive to the holdout. The baseline remains if LightGBM cannot train; prediction intervals are not provided. Future work: rolling-origin evaluation, calibrated intervals, seasonal naive comparisons, and drift monitoring.
+
+
+## Upload your own business data
+
+Open **Upload & Planning**, download the header-only CSV template, then upload your sales CSV and map its columns. Date and revenue are required. Product/SKU and quantity enable product-level stock targets; current stock enables suggested reorder quantities. Lead time, review interval, safety buffer, worker capacity, and budget allocation are adjustable assumptions. An order ID lets staffing use order counts; otherwise it uses uploaded units/rows. A row cost/expense column enables a rough cost and gross amount estimate. Forecast model results and historical-vs-predicted views are based on the uploaded series.
+
+The app does not connect to suppliers, payroll, or accounting systems. Inventory, staffing, and budget outputs are estimates from the uploaded file and user assumptions; check them against operational constraints before acting.
