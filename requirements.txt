@@ -51,3 +51,5 @@ urllib3==2.7.0
 uvicorn==0.52.1
 watchdog==6.0.0
 websockets==16.1.1
+lightgbm>=4.0,<5
+shap>=0.45,<1

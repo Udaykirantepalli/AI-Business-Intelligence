@@ -5,6 +5,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from src.data_loader import load_data
+from src.lightgbm_forecast import prepare_monthly_revenue, evaluate_and_forecast, supported_horizons
+from src.shap_explainer import explain_lightgbm, business_explanation
 
 from src.business_metrics import (
     calculate_business_metrics
@@ -2328,166 +2330,62 @@ with tab_geo:
 
 with tab_forecast:
     st.markdown("## 🔮 Revenue Forecasting")
-    st.caption("Compare historical revenue with the next six months of forecasted revenue.")
-    # REVENUE FORECAST
-    # ============================================================
-
+    st.caption("Historical results are actuals; future values are model estimates.")
     st.divider()
-
-    st.header("🔮 Revenue Forecast")
-
-
-    forecast_source = filtered_master.copy()
-
-    forecast_source[
-        "order_purchase_timestamp"
-    ] = pd.to_datetime(
-        forecast_source[
-            "order_purchase_timestamp"
-        ],
-        errors="coerce"
-    )
-
-
-    forecast_source = (
-        forecast_source[
-            [
-                "order_id",
-                "order_purchase_timestamp",
-                "payment_value"
-            ]
-        ]
-        .drop_duplicates(
-            subset=["order_id"]
-        )
-        .dropna()
-    )
-
-
-    if len(forecast_source) > 0:
-
-        forecast_source["Month"] = (
-            forecast_source[
-                "order_purchase_timestamp"
-            ]
-            .dt.to_period("M")
-            .dt.to_timestamp()
-        )
-
-        monthly_forecast = (
-            forecast_source
-            .groupby("Month")[
-                "payment_value"
-            ]
-            .sum()
-            .reset_index()
-            .sort_values("Month")
-        )
-
-
-        if len(monthly_forecast) >= 6:
-
-            monthly_forecast[
-                "Month_Number"
-            ] = np.arange(
-                len(monthly_forecast)
-            )
-
-            slope, intercept = np.polyfit(
-                monthly_forecast["Month_Number"],
-                monthly_forecast["payment_value"],
-                1
-            )
-
-            future_numbers = np.arange(
-                len(monthly_forecast),
-                len(monthly_forecast) + 6
-            )
-
-            future_values = (
-                slope * future_numbers
-                + intercept
-            )
-
-            last_month = monthly_forecast[
-                "Month"
-            ].max()
-
-            future_months = pd.date_range(
-                start=(
-                    last_month
-                    + pd.DateOffset(months=1)
-                ),
-                periods=6,
-                freq="MS"
-            )
-
-            forecast_df = pd.DataFrame({
-                "Month": future_months,
-                "Forecast Revenue": future_values
-            })
-
-
-            fig = go.Figure()
-
-            fig.add_trace(
-                go.Scatter(
-                    x=monthly_forecast["Month"],
-                    y=monthly_forecast["payment_value"],
-                    mode="lines+markers",
-                    name="Actual Revenue"
-                )
-            )
-
-            fig.add_trace(
-                go.Scatter(
-                    x=forecast_df["Month"],
-                    y=forecast_df["Forecast Revenue"],
-                    mode="lines+markers",
-                    name="Forecast Revenue",
-                    line=dict(dash="dash")
-                )
-            )
-
-            fig.update_layout(
-                title="📈 Revenue Forecast — Next 6 Months",
-                xaxis_title="Month",
-                yaxis_title="Revenue ($)",
-                hovermode="x unified",
-                height=500
-            )
-
-            st.plotly_chart(
-                fig,
-                use_container_width=True
-            )
-
-
-            st.subheader(
-                "📅 Forecast Values"
-            )
-
-            forecast_display = forecast_df.copy()
-
-            forecast_display["Month"] = (
-                forecast_display["Month"]
-                .dt.strftime("%Y-%m")
-            )
-
-            forecast_display[
-                "Forecast Revenue"
-            ] = forecast_display[
-                "Forecast Revenue"
-            ].round(2)
-
-            st.dataframe(
-                forecast_display,
-                use_container_width=True,
-                hide_index=True
-            )
-
+    # Sum split payment records by order before monthly revenue aggregation.
+    fo=filtered_orders[["order_id","order_purchase_timestamp"]].copy()
+    fo["order_purchase_timestamp"]=pd.to_datetime(fo["order_purchase_timestamp"],errors="coerce")
+    fp=filtered_payments.groupby("order_id",as_index=False)["payment_value"].sum()
+    monthly=prepare_monthly_revenue(fo.merge(fp,on="order_id",how="inner"))
+    horizons=supported_horizons(len(monthly))
+    if len(monthly)<3: st.warning("At least three monthly observations are needed for the trend baseline.")
+    else:
+        choices=horizons or [3];default=6 if 6 in choices else (3 if 3 in choices else choices[-1])
+        horizon=st.selectbox("Forecast horizon (months)",choices,index=choices.index(default),format_func=lambda n:f"{n} Months",disabled=not horizons)
+        result=evaluate_and_forecast(monthly,horizon)
+        if result["warning"]:st.info(result["warning"])
+        if not horizons:st.info(f"{len(monthly)} months available; horizon choices begin at 18 months.")
+        fig=go.Figure();fig.add_trace(go.Scatter(x=monthly.Month,y=monthly.Revenue,mode="lines+markers",name="Actual revenue"))
+        fig.update_layout(title="Monthly Historical Revenue",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
+        fig=go.Figure();fig.add_trace(go.Scatter(x=monthly.Month,y=monthly.Revenue,mode="lines+markers",name="Actual"))
+        fig.add_trace(go.Scatter(x=result["baseline_future"].Month,y=result["baseline_future"].Revenue,mode="lines+markers",name="Trend baseline",line=dict(dash="dash")))
+        if not result["lightgbm_future"].empty:fig.add_trace(go.Scatter(x=result["lightgbm_future"].Month,y=result["lightgbm_future"].Revenue,mode="lines+markers",name="LightGBM",line=dict(dash="dot")))
+        fig.update_layout(title=f"Future Revenue Estimates — {horizon} Months",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
+        st.caption("Future values are predictions, not observed business results.")
+        future=result["baseline_future"].rename(columns={"Revenue":"Trend baseline"}).copy()
+        if not result["lightgbm_future"].empty:future["LightGBM"]=result["lightgbm_future"].Revenue.to_numpy()
+        future["Month"]=future.Month.dt.strftime("%Y-%m");st.subheader("Future Revenue Predictions");st.dataframe(future.round(2),use_container_width=True,hide_index=True)
+        st.subheader("Chronological Holdout: Actual vs Predicted");h=result["holdout"];fig=go.Figure()
+        fig.add_trace(go.Scatter(x=h.Month,y=h.Actual,mode="lines+markers",name="Actual"));fig.add_trace(go.Scatter(x=h.Month,y=h["Baseline Predicted"],mode="lines+markers",name="Trend baseline"))
+        if "LightGBM Predicted" in h:fig.add_trace(go.Scatter(x=h.Month,y=h["LightGBM Predicted"],mode="lines+markers",name="LightGBM"))
+        fig.update_layout(title="Holdout Actual vs Predicted Revenue",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
+        st.subheader("Model Performance Comparison (chronological holdout)");st.dataframe(result["metrics"].round(3),use_container_width=True,hide_index=True)
+        if not result["metrics"].empty:
+            w=result["metrics"].sort_values("MAE").iloc[0];st.info(f"Lowest holdout MAE: {w['Model']} ({w['MAE']:,.2f}) over {len(h)} month(s).")
+        if result["model"] is not None:
+            e=explain_lightgbm(result["model"],result["X_train"]);st.subheader("SHAP Explainability")
+            if e["available"]:
+                fig=px.bar(e["importance"].head(12).sort_values("Mean absolute SHAP"),x="Mean absolute SHAP",y="Feature",orientation="h",title="Global SHAP Importance");st.plotly_chart(fig,use_container_width=True)
+                try:
+                    import matplotlib.pyplot as plt
+                    shap=e["shap"];fig=plt.figure();shap.summary_plot(e["values"],result["X_train"],show=False,plot_type="dot");st.pyplot(fig,clear_figure=True);plt.close(fig)
+                    i=e["row_index"];item=shap.Explanation(values=e["values"][i],base_values=e["expected_value"],data=result["X_train"].iloc[i].to_numpy(),feature_names=list(result["X_train"].columns))
+                    fig=plt.figure();shap.plots.waterfall(item,show=False,max_display=10);st.pyplot(fig,clear_figure=True);plt.close(fig)
+                except Exception as err:st.caption(f"SHAP plots could not render: {err}")
+                st.write(business_explanation(e))
+            else:st.info(e["message"])
+        st.subheader("Forecasting Insights")
+        if len(monthly)>1:
+            cur,prev=float(monthly.Revenue.iloc[-1]),float(monthly.Revenue.iloc[-2])
+            if prev:
+                pct=(cur-prev)/abs(prev)*100;st.write(f"Actual revenue {'increased' if pct>=0 else 'decreased'} by {abs(pct):.1f}% from the prior month.")
+            else:st.write("Prior month revenue was zero; percentage change is undefined.")
+        selected=result["lightgbm_future"] if result["best_model"]=="LightGBM" else result["baseline_future"]
+        if not selected.empty:st.write(f"Lowest-MAE holdout model: **{result['best_model']}**. Its average monthly estimate is {selected.Revenue.mean():,.2f}.")
+        st.caption("Short history and one holdout limit certainty; prediction intervals are not calculated.")
 
     # ============================================================
+
 
 with tab_actions:
     st.markdown("## 🤖 Actions & Business Summary")
