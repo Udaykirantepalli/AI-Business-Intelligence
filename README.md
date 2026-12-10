@@ -9,7 +9,7 @@ Streamlit analytics for Olist e-commerce: executive KPIs, customer and retention
 - `Data/Raw/`: Olist input CSV files.
 
 ## Forecast method
-Sum payment rows per order before monthly aggregation; fill missing months with zero and drop invalid dates/amounts. Calendar fields, lags 1/2/3/6, shifted rolling statistics, and cyclic month values use only earlier observations. Compare the trend baseline and LightGBM on the latest chronological holdout with MAE, RMSE, and R². Horizons require 18/24/36 months for 3/6/12-month outputs. SHAP describes model behavior, not causation.
+Sum payment rows per order before monthly aggregation; fill missing months with zero and drop invalid dates/amounts. Calendar fields, lags 1/2/3/6, shifted rolling statistics, and cyclic month values use only earlier observations. Compare the trend baseline and LightGBM on the latest chronological holdout with MAE, RMSE, and R². After scoring the holdout, LightGBM is refit on all available history before producing future forecasts. Horizons require 18/24/36 months for 3/6/12-month outputs. SHAP describes model behavior, not causation.
 
 ## Install and run
 ```powershell

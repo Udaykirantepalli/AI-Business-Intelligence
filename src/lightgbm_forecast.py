@@ -24,30 +24,95 @@ def _fit(X,y):
  from lightgbm import LGBMRegressor
  return LGBMRegressor(n_estimators=120,learning_rate=.04,num_leaves=7,max_depth=3,min_child_samples=2,reg_lambda=1.,random_state=42,verbosity=-1,n_jobs=1).fit(X,y)
 def evaluate_and_forecast(monthly,periods=3):
- if int(periods)<1:raise ValueError("periods must be positive")
- d=monthly[["Month","Revenue"]].copy();d.Month=pd.to_datetime(d.Month,errors="coerce");d.Revenue=pd.to_numeric(d.Revenue,errors="coerce");d=d.dropna().sort_values("Month").drop_duplicates("Month",keep="last").reset_index(drop=True)
- out={"monthly":d,"metrics":pd.DataFrame(),"baseline_future":pd.DataFrame(),"lightgbm_future":pd.DataFrame(),"holdout":pd.DataFrame(),"model":None,"X_train":pd.DataFrame(),"warning":None,"best_model":"Trend baseline"}
- if d.empty:out["warning"]="No valid monthly observations.";return out
- n=len(d);sz=max(2,int(np.ceil(n*.2))) if n>=10 else max(1,n//4);sz=min(sz,max(1,n-2));sp=n-sz;y=d.Revenue.to_numpy(float);dates=d.Month.iloc[sp:].reset_index(drop=True);bp=_trend(y[:sp],sz)
- hold=pd.DataFrame({"Month":dates,"Actual":y[sp:],"Baseline Predicted":bp});rows=[_score("Trend baseline",hold.Actual,bp)];model=None;X=pd.DataFrame()
- if n>=18 and sp>7:
-  tr=create_time_features(d.iloc[:sp]).dropna(subset=FEATURES);X=tr[FEATURES]
-  if len(X)>=8:
-   try:
-    model=_fit(X,tr.Revenue);hist=list(y[:sp]);pred=[]
-    for k,date in enumerate(dates):
-     v=max(0.,float(model.predict(pd.DataFrame([_row(hist,date,sp+k)])[FEATURES])[0]));pred.append(v);hist.append(v)
-    hold["LightGBM Predicted"]=pred;rows.append(_score("LightGBM",hold.Actual,pred))
-   except (ImportError,ModuleNotFoundError) as e:out["warning"]=f"LightGBM unavailable; baseline shown. {e}"
-   except Exception as e:out["warning"]=f"LightGBM could not fit; baseline shown. {e}"
-  else:out["warning"]="Too few safe training rows for LightGBM."
- else:out["warning"]=f"LightGBM requires 18 monthly observations; found {n}."
- fd=pd.date_range(d.Month.iloc[-1]+pd.offsets.MonthBegin(1),periods=int(periods),freq="MS");bf=pd.DataFrame({"Month":fd,"Revenue":_trend(y,int(periods))});lf=pd.DataFrame()
- if model is not None:
-  hist=list(y);vals=[]
-  for k,date in enumerate(fd):
-   v=max(0.,float(model.predict(pd.DataFrame([_row(hist,date,n+k)])[FEATURES])[0]));vals.append(v);hist.append(v)
-  lf=pd.DataFrame({"Month":fd,"Revenue":vals})
- scores=pd.DataFrame(rows);out.update(metrics=scores,baseline_future=bf,lightgbm_future=lf,holdout=hold,model=model,X_train=X,best_model=scores.sort_values("MAE").iloc[0].Model)
- return out
+    """Chronologically evaluate models, refit on all history, then forecast."""
+    if int(periods)<1:
+        raise ValueError("periods must be positive")
+    d=monthly[["Month","Revenue"]].copy()
+    d.Month=pd.to_datetime(d.Month,errors="coerce")
+    d.Revenue=pd.to_numeric(d.Revenue,errors="coerce")
+    d=d.dropna().sort_values("Month").drop_duplicates("Month",keep="last").reset_index(drop=True)
+    out={"monthly":d,"metrics":pd.DataFrame(),"baseline_future":pd.DataFrame(),
+         "lightgbm_future":pd.DataFrame(),"holdout":pd.DataFrame(),"model":None,
+         "X_train":pd.DataFrame(),"warning":None,"best_model":"Trend baseline"}
+    if d.empty:
+        out["warning"]="No valid monthly observations."
+        return out
+
+    n=len(d)
+    size=max(2,int(np.ceil(n*.2))) if n>=10 else max(1,n//4)
+    size=min(size,max(1,n-2))
+    split=n-size
+    y=d.Revenue.to_numpy(float)
+    holdout_dates=d.Month.iloc[split:].reset_index(drop=True)
+    baseline_pred=_trend(y[:split],size)
+    holdout=pd.DataFrame({"Month":holdout_dates,"Actual":y[split:],
+                          "Baseline Predicted":baseline_pred})
+    metric_rows=[_score("Trend baseline",holdout.Actual,baseline_pred)]
+    warning=None
+    model=None
+    X_full=pd.DataFrame()
+
+    if n>=18 and split>7:
+        train=create_time_features(d.iloc[:split]).dropna(subset=FEATURES)
+        X_eval=train[FEATURES]
+        if len(X_eval)>=8:
+            try:
+                eval_model=_fit(X_eval,train.Revenue)
+                history=list(y[:split])
+                predicted=[]
+                for k,date in enumerate(holdout_dates):
+                    row=pd.DataFrame([_row(history,date,split+k)])[FEATURES]
+                    value=max(0.,float(eval_model.predict(row)[0]))
+                    predicted.append(value)
+                    history.append(value)
+                holdout["LightGBM Predicted"]=predicted
+                metric_rows.append(_score("LightGBM",holdout.Actual,predicted))
+
+                # Holdout metrics remain from the model trained only before
+                # the split. Refit separately on all known observations for
+                # production forecasts, which are made after the holdout.
+                full=create_time_features(d).dropna(subset=FEATURES)
+                X_full=full[FEATURES]
+                model=_fit(X_full,full.Revenue)
+            except (ImportError,ModuleNotFoundError) as e:
+                warning=f"LightGBM unavailable; baseline shown. {e}"
+                model=None
+                X_full=pd.DataFrame()
+            except Exception as e:
+                warning=f"LightGBM could not complete fitting; baseline shown. {e}"
+                model=None
+                X_full=pd.DataFrame()
+        else:
+            warning="Too few safe training rows for LightGBM."
+    else:
+        warning=f"LightGBM requires 18 monthly observations; found {n}."
+
+    future_dates=pd.date_range(
+        d.Month.iloc[-1]+pd.offsets.MonthBegin(1),
+        periods=int(periods),freq="MS"
+    )
+    baseline_future=pd.DataFrame({
+        "Month":future_dates,"Revenue":_trend(y,int(periods))
+    })
+    lightgbm_future=pd.DataFrame()
+    if model is not None:
+        history=list(y)
+        future_values=[]
+        for k,date in enumerate(future_dates):
+            row=pd.DataFrame([_row(history,date,n+k)])[FEATURES]
+            value=max(0.,float(model.predict(row)[0]))
+            future_values.append(value)
+            history.append(value)
+        lightgbm_future=pd.DataFrame({
+            "Month":future_dates,"Revenue":future_values
+        })
+
+    metrics=pd.DataFrame(metric_rows)
+    best=metrics.sort_values("MAE").iloc[0].Model
+    if best=="LightGBM" and model is None:
+        best="Trend baseline"
+    out.update(metrics=metrics,baseline_future=baseline_future,
+               lightgbm_future=lightgbm_future,holdout=holdout,
+               model=model,X_train=X_full,warning=warning,best_model=best)
+    return out
 def supported_horizons(n):return ([3] if n>=18 else [])+([6] if n>=24 else [])+([12] if n>=36 else [])
