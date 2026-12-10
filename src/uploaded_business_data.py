@@ -83,7 +83,7 @@ def inventory_plan(data, lead_days=14, review_days=7, safety_days=14):
             "Target stock": target,
             "Suggested reorder": reorder,
         })
-    return pd.DataFrame(rows).sort_values("Suggested reorder", na_position="last")
+    return pd.DataFrame(rows).sort_values("Suggested reorder", ascending=False, na_position="last")
 
 
 def staffing_plan(data, capacity_per_worker=100, lookback_months=3):
@@ -110,16 +110,21 @@ def staffing_plan(data, capacity_per_worker=100, lookback_months=3):
     }
 
 
-def budget_plan(monthly_forecast, allocation_percent=0, data=None):
+def budget_plan(monthly_forecast, allocation_percent=0, data=None, available_budget=None):
     """Estimate revenue budget and optional costs from uploaded values."""
     revenue = float(monthly_forecast["Revenue"].sum()) if not monthly_forecast.empty else 0.0
     allocation = revenue * max(0.0, float(allocation_percent)) / 100.0
     result = {"forecast_revenue": revenue, "planned_budget": allocation,
-              "cost_estimate": None, "gross_estimate": None}
+              "cost_estimate": None, "gross_estimate": None,
+              "available_budget": (float(available_budget) if available_budget is not None else None),
+              "budget_remaining": None, "budget_utilization_percent": None}
     if data is not None and data["cost"].notna().any():
         costs = data["cost"].clip(lower=0).fillna(0)
         sales = data["revenue"].sum()
         ratio = float(costs.sum() / sales) if sales > 0 else 0.0
         result["cost_estimate"] = revenue * ratio
         result["gross_estimate"] = revenue - result["cost_estimate"]
+        if available_budget is not None and float(available_budget) > 0:
+            result["budget_remaining"] = float(available_budget) - result["cost_estimate"]
+            result["budget_utilization_percent"] = result["cost_estimate"] / float(available_budget) * 100
     return result

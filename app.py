@@ -27,6 +27,10 @@ from src.geographic_analysis import (
     analyze_geographic_performance,
     calculate_geographic_metrics
 )
+from src.dashboard_theme import apply_dashboard_theme
+from src.ai_business_context import build_business_context
+from src.ai_business_assistant import answer_question
+from src.business_report import build_report_text, create_pdf_report
 
 
 from src.customer_retention_analysis import (
@@ -480,7 +484,7 @@ st.title(
 )
 
 st.caption(
-    "Interactive E-Commerce Analytics & Decision Intelligence"
+    "Transform your business data into intelligent decisions."
 )
 
 
@@ -498,57 +502,7 @@ if len(date_range) == 2:
 # ============================================================
 # PROFESSIONAL DASHBOARD STYLING
 # ============================================================
-
-st.markdown("""
-<style>
-    .block-container {
-        padding-top: 1.5rem;
-        padding-bottom: 2rem;
-        max-width: 1500px;
-    }
-
-    [data-testid="stMetric"] {
-        background: linear-gradient(135deg, rgba(49,51,63,.10), rgba(49,51,63,.04));
-        border: 1px solid rgba(128,128,128,.18);
-        padding: 16px 18px;
-        border-radius: 14px;
-        box-shadow: 0 2px 10px rgba(0,0,0,.04);
-    }
-
-    [data-testid="stMetricLabel"] {
-        font-weight: 600;
-    }
-
-    div[data-testid="stTabs"] button {
-        font-weight: 650;
-        font-size: 0.95rem;
-        padding: 0.65rem 1rem;
-    }
-
-    .dashboard-subtitle {
-        font-size: 1rem;
-        opacity: .72;
-        margin-top: -0.7rem;
-        margin-bottom: 1.2rem;
-    }
-
-    .section-note {
-        padding: .8rem 1rem;
-        border-radius: 10px;
-        background: rgba(128,128,128,.08);
-        border-left: 4px solid rgba(128,128,128,.45);
-        margin-bottom: 1rem;
-    }
-
-    section[data-testid="stSidebar"] {
-        border-right: 1px solid rgba(128,128,128,.16);
-    }
-
-    .stDownloadButton button {
-        border-radius: 8px;
-    }
-</style>
-""", unsafe_allow_html=True)
+apply_dashboard_theme(st)
 
 st.markdown(
     '<div class="dashboard-subtitle">'
@@ -559,7 +513,7 @@ st.markdown(
 )
 
 st.sidebar.markdown("### 🧭 Dashboard Navigation")
-st.sidebar.caption("Use the tabs below to explore each business area.")
+st.sidebar.caption("Upload data, plan operations, or explore the existing analytics.")
 
 
 
@@ -579,43 +533,33 @@ def download_csv_button(df, filename, label="⬇️ Download CSV"):
 # MAIN DASHBOARD NAVIGATION
 # ============================================================
 
-tab_overview, tab_customer, tab_product, tab_geo, tab_forecast, tab_actions, tab_upload = st.tabs([
-    "🏠 Executive Overview",
-    "👥 Customer Intelligence",
-    "📦 Product & Seller",
-    "🌎 Geographic Intelligence",
-    "🔮 Forecasting",
-    "🤖 Actions & Summary",
-    "📤 Upload & Planning",
-])
+page_options = ["Executive Overview", "Upload Business Data", "Business Planning",
+    "AI Business Assistant", "Customer Intelligence", "Product & Seller",
+    "Geographic Intelligence", "Forecasting", "Actions & Summary"]
+selected_page = st.radio("Main navigation", page_options, horizontal=True,
+    key="main_page", label_visibility="collapsed")
 
-with tab_overview:
+if selected_page == "Executive Overview":
     st.markdown("## 🏠 Executive Overview")
+    st.markdown("### Start here")
+    nav1, nav2, nav3 = st.columns(3)
+    nav1.button("📤 Upload Business Data", key="home_upload", type="primary",
+        use_container_width=True, on_click=lambda: st.session_state.update(main_page="Upload Business Data"))
+    nav2.button("📊 Business Planning", key="home_planning", type="primary",
+        use_container_width=True, on_click=lambda: st.session_state.update(main_page="Business Planning"))
+    nav3.button("🤖 AI Business Assistant", key="home_assistant", type="primary",
+        use_container_width=True, on_click=lambda: st.session_state.update(main_page="AI Business Assistant"))
+    st.divider()
     st.caption("High-level business performance and operational health.")
     # KPI CARDS
     # ============================================================
 
     col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric(
-        "💰 Revenue",
-        f"${revenue:,.2f}"
-    )
-
-    col2.metric(
-        "📦 Orders",
-        f"{order_count:,}"
-    )
-
-    col3.metric(
-        "👥 Customers",
-        f"{customer_count:,}"
-    )
-
-    col4.metric(
-        "💳 Average Order",
-        f"${average_order:,.2f}"
-    )
+    col1.metric("💰 Total Revenue", f"${revenue:,.2f}")
+    col2.metric("💹 Total Profit", "Unavailable", help="Profit requires a mapped cost field; the Olist sample does not include cost.")
+    col3.metric("📦 Total Orders", f"{order_count:,}")
+    col4.metric("🛍️ Total Products", f"{products['product_id'].nunique():,}")
 
 
     st.divider()
@@ -959,7 +903,7 @@ with tab_overview:
 
     # ============================================================
 
-with tab_customer:
+elif selected_page == "Customer Intelligence":
     st.markdown("## 👥 Customer Intelligence")
     st.caption("Understand customer segments, value, lifetime value and retention.")
     # CUSTOMER SEGMENTATION
@@ -1641,7 +1585,7 @@ with tab_customer:
 
     # ============================================================
 
-with tab_product:
+elif selected_page == "Product & Seller":
     st.markdown("## 📦 Product & Seller Intelligence")
     st.caption("Identify high-performing categories, products and sellers.")
     # PRODUCT & SELLER PERFORMANCE
@@ -1860,7 +1804,7 @@ with tab_product:
 
     # ============================================================
 
-with tab_geo:
+elif selected_page == "Geographic Intelligence":
     st.markdown("## 🌎 Geographic Intelligence")
     st.caption("Compare state-level revenue, customer concentration and delivery performance.")
     # GEOGRAPHIC & SELLER INTELLIGENCE
@@ -2329,7 +2273,7 @@ with tab_geo:
 
     # ============================================================
 
-with tab_forecast:
+elif selected_page == "Forecasting":
     st.markdown("## 🔮 Revenue Forecasting")
     st.caption("Historical results are actuals; future values are model estimates.")
     st.divider()
@@ -2388,7 +2332,7 @@ with tab_forecast:
     # ============================================================
 
 
-with tab_upload:
+elif selected_page == "Upload Business Data":
     st.markdown("## 📤 Upload Your Business Data")
     st.caption("Upload a sales CSV, map its columns, then review inventory, staffing, and budget estimates.")
     template = pd.DataFrame(columns=[
@@ -2454,6 +2398,8 @@ with tab_upload:
                         units_col, stock_col, cost_col, order_col
                     )
                     uploaded.attrs["has_order_id"] = upload_info["has_order_id"]
+                    st.session_state["uploaded_sales_data"] = uploaded
+                    st.session_state["uploaded_sales_info"] = upload_info
                     st.success(
                         f"Using {upload_info['valid_rows']:,} valid rows "
                         f"from {upload_info['input_rows']:,}. "
@@ -2471,6 +2417,8 @@ with tab_upload:
                     horizon = st.selectbox("Planning horizon", horizon_choices,
                         format_func=lambda n: f"{n} months", key="upload_horizon")
                     forecast_result = evaluate_and_forecast(monthly_upload, horizon)
+                    st.session_state["uploaded_monthly"] = monthly_upload
+                    st.session_state["uploaded_forecast"] = forecast_result
                     if forecast_result["warning"]:
                         st.caption(forecast_result["warning"])
                     chart = go.Figure()
@@ -2530,7 +2478,9 @@ with tab_upload:
                         "Planned operating budget as % of forecast revenue",
                         min_value=0.0,max_value=100.0,value=0.0,step=5.0,key="upload_budget_pct"
                     )
-                    budget=budget_plan(future,allocation_pct,uploaded)
+                    has_available_budget=st.checkbox("I have a known available operating budget",key="has_available_budget")
+                    available_budget=(st.number_input("Available operating budget (CSV currency units)",min_value=0.0,value=0.0,step=1000.0,key="upload_available_budget") if has_available_budget else None)
+                    budget=budget_plan(future,allocation_pct,uploaded,available_budget)
                     b1,b2,b3=st.columns(3)
                     b1.metric("Forecast revenue across horizon",
                         f"{budget['forecast_revenue']:,.2f}")
@@ -2543,13 +2493,118 @@ with tab_upload:
                         st.info("Enter a budget percentage or map a row cost column to estimate a budget or gross amount.")
                     else:
                         st.caption("The budget uses your entered percentage. Map row costs to estimate gross amount.")
+                    if budget.get("budget_remaining") is not None:
+                        st.metric("Estimated remaining available budget", f"{budget['budget_remaining']:,.2f}",
+                            delta=f"{budget['budget_utilization_percent']:.1f}% estimated utilization")
+                    context = build_business_context(uploaded, monthly_upload,
+                        forecast_result, inventory if upload_info["has_product"] and upload_info["has_units"] else None,
+                        staff, budget, allocation_pct)
+                    st.session_state["uploaded_business_context"] = context
                 except ValueError as exc:
                     st.error(str(exc))
         except Exception as exc:
             st.error(f"Could not read this CSV: {exc}")
 
+elif selected_page == "Business Planning":
+    st.markdown("## 📊 Business Planning")
+    st.caption("Revenue, inventory, staffing, and budget estimates from your uploaded sales data.")
+    context = st.session_state.get("uploaded_business_context")
+    if not context:
+        st.info("Start with **Upload Business Data** and map at least a date and revenue column. Planning outputs will appear here afterward.")
+    else:
+        st.subheader("Business overview")
+        p1,p2,p3,p4 = st.columns(4)
+        p1.metric("Total revenue", f"{context.get('total_revenue', 0):,.2f}")
+        p2.metric("Orders", f"{context.get('order_count'):,}" if context.get("order_count") is not None else "Not mapped")
+        p3.metric("Products", f"{context.get('product_count'):,}" if context.get("product_count") is not None else "Not mapped")
+        p4.metric("Estimated gross profit", f"{context.get('estimated_gross_profit'):,.2f}" if context.get("estimated_gross_profit") is not None else "Cost unavailable")
+        monthly = st.session_state.get("uploaded_monthly")
+        if monthly is not None and not monthly.empty:
+            st.subheader("Revenue planning")
+            chart = go.Figure()
+            chart.add_trace(go.Scatter(x=monthly.Month, y=monthly.Revenue, mode="lines+markers", name="Actual revenue"))
+            forecast = st.session_state.get("uploaded_forecast") or {}
+            baseline = forecast.get("baseline_future", pd.DataFrame())
+            lgbm = forecast.get("lightgbm_future", pd.DataFrame())
+            if not baseline.empty:
+                chart.add_trace(go.Scatter(x=baseline.Month,y=baseline.Revenue,mode="lines+markers",name="Trend estimate",line=dict(dash="dash")))
+            if not lgbm.empty:
+                chart.add_trace(go.Scatter(x=lgbm.Month,y=lgbm.Revenue,mode="lines+markers",name="LightGBM estimate",line=dict(dash="dot")))
+            chart.update_layout(title="Monthly actual revenue and forecast",xaxis_title="Month",yaxis_title="Revenue (CSV units)",hovermode="x unified")
+            st.plotly_chart(chart, use_container_width=True)
+            if forecast.get("warning"):
+                st.caption(forecast["warning"])
+            if isinstance(forecast.get("metrics"), pd.DataFrame) and not forecast["metrics"].empty:
+                st.dataframe(forecast["metrics"].round(3),use_container_width=True,hide_index=True)
+        inventory = context.get("inventory")
+        st.subheader("Inventory planning")
+        if inventory:
+            st.write(f"Products with a suggested reorder: **{inventory['products_requiring_reorder']}**.")
+            st.dataframe(pd.DataFrame(inventory["top_reorder_items"]), use_container_width=True, hide_index=True)
+        else:
+            st.info("Map product, quantity, and current stock columns for product-level reorder estimates.")
+        st.subheader("Staffing planning")
+        staff = context.get("staffing")
+        if staff:
+            c1,c2 = st.columns(2)
+            c1.metric("Average monthly workload", f"{staff['monthly_workload']:,.1f} {staff['workload_label']}")
+            c2.metric("Estimated workers at entered capacity", f"{staff['workers']:,}")
+            st.caption(f"Capacity assumption: {staff['capacity_per_worker']} {staff['workload_label']} per worker per month; based on {staff['months_used']} recent month(s).")
+        st.subheader("Budget planning")
+        budget = context.get("budget")
+        if budget:
+            c1,c2 = st.columns(2)
+            c1.metric("Forecast revenue", f"{budget['forecast_revenue']:,.2f}")
+            c2.metric("Planned budget", f"{budget['planned_budget']:,.2f}" if budget.get("allocation_percent") is not None else "Allocation not set")
+            if budget.get("available_budget") is not None:
+                c1,c2 = st.columns(2)
+                c1.metric("Available budget", f"{budget['available_budget']:,.2f}")
+                c2.metric("Estimated budget remaining", f"{budget['budget_remaining']:,.2f}" if budget.get("budget_remaining") is not None else "Cost unavailable")
+            if not budget.get("cost_estimate_available"):
+                st.info("Costs were not mapped; expense and profit estimates are unavailable.")
+        st.divider()
+        st.subheader("Generate Business Performance Report")
+        if st.button("Generate Business Performance Report", key="generate_business_report", type="primary"):
+            st.session_state["business_report_text"] = build_report_text(context)
+            st.session_state["business_report_pdf"] = create_pdf_report(context)
+        if st.session_state.get("business_report_text"):
+            st.download_button("Download report as Markdown", st.session_state["business_report_text"], file_name="business_performance_report.md", mime="text/markdown")
+            st.download_button("Download report as PDF", st.session_state["business_report_pdf"], file_name="business_performance_report.pdf", mime="application/pdf")
 
-with tab_actions:
+elif selected_page == "AI Business Assistant":
+    st.markdown("## 🤖 AI Business Assistant")
+    st.caption("Ask questions about the metrics and planning outputs calculated from your uploaded data.")
+    context = st.session_state.get("uploaded_business_context")
+    if not context:
+        st.info("Upload and map your business data first. The assistant will then use validated aggregate results.")
+    else:
+        try:
+            configured = bool(st.secrets.get("OPENAI_API_KEY") or __import__("os").getenv("OPENAI_API_KEY"))
+        except Exception:
+            configured = bool(__import__("os").getenv("OPENAI_API_KEY"))
+        if configured:
+            st.caption("OpenAI assistant is configured. Only aggregate metrics and your question are sent; uploaded row-level records are not.")
+        else:
+            st.info("OpenAI API key is not configured; the rule-based assistant is active using your actual uploaded metrics.")
+        suggestions = ["How is my business performing?", "Explain my revenue forecast", "Which products need restocking?", "How many employees do I need?", "How much profit did I generate?", "What should I improve?"]
+        cols = st.columns(3)
+        for i, suggestion in enumerate(suggestions):
+            if cols[i % 3].button(suggestion, key=f"suggest_{i}", use_container_width=True):
+                st.session_state["assistant_question"] = suggestion
+        for msg in st.session_state.get("assistant_history", []):
+            with st.chat_message(msg["role"]):
+                st.write(msg["content"])
+        question = st.chat_input("Ask about revenue, forecasts, inventory, staffing, or budget")
+        question = question or st.session_state.pop("assistant_question", None)
+        if question:
+            history = st.session_state.setdefault("assistant_history", [])
+            history.append({"role": "user", "content": question})
+            answer, mode = answer_question(question, context, history[:-1])
+            history.append({"role": "assistant", "content": answer})
+            st.rerun()
+
+
+elif selected_page == "Actions & Summary":
     st.markdown("## 🤖 Actions & Business Summary")
     st.caption("Turn the analytics into practical business decisions.")
     # BUSINESS RECOMMENDATIONS
