@@ -84,10 +84,15 @@ def build_business_context(data, monthly=None, forecast=None, inventory=None,
             if isinstance(forecast.get("lightgbm_future"), pd.DataFrame) else None,
         }
     if inventory is not None and not inventory.empty:
+        top_items = inventory.sort_values("Suggested reorder", ascending=False, na_position="last").head(10)
+        cost_col = "Estimated purchase cost"
         context["inventory"] = {
             "products_requiring_reorder": int((inventory["Suggested reorder"].fillna(0) > 0).sum()),
-            "top_reorder_items": inventory.head(10).where(pd.notna(inventory), None).to_dict(orient="records"),
+            "top_reorder_items": top_items.where(pd.notna(top_items), None).to_dict(orient="records"),
             "stock_available": bool(inventory["Latest stock"].notna().any()),
+            "estimated_purchase_cost": _finite(inventory[cost_col].sum(min_count=1))
+                if cost_col in inventory else None,
+            "purchase_cost_available": bool(cost_col in inventory and inventory[cost_col].notna().any()),
         }
     if staffing:
         context["staffing"] = staffing

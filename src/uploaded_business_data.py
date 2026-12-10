@@ -69,6 +69,14 @@ def inventory_plan(data, lead_days=14, review_days=7, safety_days=14):
     avg_monthly = sums.groupby(level="product").mean()
     latest = (data.sort_values("date").groupby("product")["stock"].last()
               if data["stock"].notna().any() else pd.Series(dtype=float))
+    historical_unit_cost = pd.Series(dtype=float)
+    if data["cost"].notna().any():
+        cost_rows = data[data["cost"].notna() & (data["units"] > 0)].copy()
+        if not cost_rows.empty:
+            cost_rows["_positive_cost"] = cost_rows["cost"].clip(lower=0)
+            cost_totals = cost_rows.groupby("product")["_positive_cost"].sum()
+            unit_totals = cost_rows.groupby("product")["units"].sum()
+            historical_unit_cost = cost_totals.div(unit_totals.where(unit_totals > 0))
     coverage_days = max(0, int(lead_days)) + max(0, int(review_days)) + max(0, int(safety_days))
     rows = []
     for product in product_names:
@@ -76,13 +84,21 @@ def inventory_plan(data, lead_days=14, review_days=7, safety_days=14):
         target = int(np.ceil(demand * coverage_days / 30.4375))
         stock = latest.get(product, np.nan)
         reorder = max(0, int(np.ceil(target - stock))) if pd.notna(stock) else np.nan
-        rows.append({
+        row = {
             "Product": product,
             f"Average units / {lookback} month(s)": demand,
             "Latest stock": stock,
             "Target stock": target,
             "Suggested reorder": reorder,
-        })
+        }
+        if not historical_unit_cost.empty:
+            unit_cost = historical_unit_cost.get(product, np.nan)
+            row["Historical average cost / unit"] = unit_cost
+            row["Estimated purchase cost"] = (
+                float(reorder) * float(unit_cost)
+                if pd.notna(reorder) and pd.notna(unit_cost) else np.nan
+            )
+        rows.append(row)
     return pd.DataFrame(rows).sort_values("Suggested reorder", ascending=False, na_position="last")
 
 

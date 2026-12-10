@@ -45,6 +45,8 @@ def rule_based_answer(question, context):
             parts.append("Product-level inventory advice is unavailable. Map product and quantity columns; map stock to calculate reorder amounts.")
         else:
             parts.append(f"{inv['products_requiring_reorder']} products have a suggested reorder quantity based on recent demand and the stock values supplied.")
+            if inv.get("purchase_cost_available"):
+                parts.append(f"The rough purchase cost for the suggested quantities is {_money(inv.get('estimated_purchase_cost'))}, using historical row costs per unit; this is not a current supplier quote.")
             if not inv.get("stock_available"):
                 parts.append("Current stock was not supplied, so these are target levels rather than reorder quantities.")
     if any(x in q for x in ("staff", "worker", "employee", "workload")):

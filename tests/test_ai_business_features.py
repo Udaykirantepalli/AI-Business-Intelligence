@@ -37,6 +37,8 @@ def test_context_excludes_order_identifiers_and_contains_actual_metrics():
     assert context["order_count"] == 6
     assert "o1" not in str(context)
     assert context["inventory"]["products_requiring_reorder"] >= 0
+    assert context["inventory"]["purchase_cost_available"]
+    assert context["inventory"]["estimated_purchase_cost"] >= 0
 
 
 def test_rule_based_assistant_answers_from_actual_metrics_without_api(monkeypatch):

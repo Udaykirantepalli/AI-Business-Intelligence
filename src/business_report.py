@@ -33,6 +33,8 @@ def build_report_text(context):
         lines.append("Forecast results are unavailable.")
     inventory = context.get("inventory")
     lines += ["", "Inventory analysis", (f"{inventory['products_requiring_reorder']} products have a suggested reorder based on recent demand and stock values." if inventory else "Product-level inventory results unavailable; check mapped product, quantity, and stock fields.")]
+    if inventory and inventory.get("purchase_cost_available"):
+        lines.append(f"Rough estimated purchase cost for listed reorder amounts: {inventory['estimated_purchase_cost']:,.2f}, based on historical row costs per unit; this is not a supplier quote.")
     staffing = context.get("staffing")
     lines += ["", "Staffing analysis", (f"Estimated {staffing['workers']} workers at entered capacity; average workload {staffing['monthly_workload']:,.1f} {staffing['workload_label']} per month. This is an assumption-based estimate." if staffing else "Staffing estimate unavailable.")]
     budget = context.get("budget")
@@ -45,6 +47,12 @@ def build_report_text(context):
         lines.append("Expenses and remaining budget cannot be assessed without mapped costs and an available budget.")
     lines += ["", "Risks and recommended actions",
               "Treat model outputs as estimates. Validate seasonal factors, supplier lead times, staffing capacity, and actual expenses before committing resources."]
+    if context.get("recent_monthly_direction") == "decreased":
+        lines.append("Revenue risk: recent monthly revenue decreased; review product and demand changes before expanding spending.")
+    if inventory and inventory.get("products_requiring_reorder", 0) > 0:
+        lines.append(f"Inventory action: review {inventory['products_requiring_reorder']} suggested reorder(s) against real stock and supplier lead times.")
+    if budget and budget.get("budget_remaining") is not None and budget["budget_remaining"] < 0:
+        lines.append("Budget risk: estimated costs exceed the entered available budget; validate cost coverage before approval.")
     if not context.get("stock_available"):
         lines.append("Map current stock to calculate reorder quantities and stock shortage risks.")
     if not context.get("cost_available"):
