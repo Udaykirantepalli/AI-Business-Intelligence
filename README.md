@@ -1,48 +1,147 @@
 # AI Business Intelligence Platform
-Streamlit analytics for Olist e-commerce: executive KPIs, customer and retention analysis, product/seller performance, geography, and monthly revenue forecasting.
 
-## Structure
-- `app.py`: dashboard, filters, charts, forecast views.
-- `src/`: reusable existing business analysis modules.
-- `src/lightgbm_forecast.py`: aggregation, safe time features, chronological evaluation, trend baseline, LightGBM and recursive forecasts.
-- `src/shap_explainer.py`: SHAP global and local summaries.
-- `Data/Raw/`: Olist input CSV files.
+A Streamlit project for exploring e-commerce performance and turning uploaded sales data into business planning estimates. It combines the Olist public e-commerce dataset with an optional CSV upload workflow. The dashboard is intended for analysis and academic demonstration; it does not replace accounting, inventory, or workforce systems.
 
-## Forecast method
-Sum payment rows per order before monthly aggregation; fill missing months with zero and drop invalid dates/amounts. Calendar fields, lags 1/2/3/6, shifted rolling statistics, and cyclic month values use only earlier observations. Compare the trend baseline and LightGBM on the latest chronological holdout with MAE, RMSE, and R². After scoring the holdout, LightGBM is refit on all available history before producing future forecasts. Horizons require 18/24/36 months for 3/6/12-month outputs. SHAP describes model behavior, not causation.
+## Problem statement
 
-## Install and run
+Small teams often keep sales, inventory, and planning information in spreadsheets. This project brings common business questions into one interface: what is selling, how revenue is changing, which products may need replenishment, and what the historical data suggests about staffing and budgets. Forecasts and plans are shown with their assumptions and validation limits.
+
+## Objectives
+
+- Summarize sales, customers, products, sellers, and geography.
+- Compare forecasting methods using chronological out-of-sample evidence.
+- Explain LightGBM estimates with SHAP when LightGBM is selected.
+- Accept a user's sales CSV and calculate inventory, staffing, budget, and report views.
+- Make missing, incomplete, and suspicious data visible rather than silently treating it as valid.
+
+## Main features
+
+- Executive overview, filters, sales and customer analytics, customer segmentation and retention, product/seller performance, and geographic analysis.
+- Monthly, weekly, or daily revenue aggregation for the Olist forecasting view.
+- Forecast model comparison: Naive, Moving Average, Seasonal Naive, Holt-Winters, SARIMA (when enough history and `statsmodels` are available), and LightGBM.
+- Upload Business Data with column mapping, a downloadable CSV template, validation, and session-based results.
+- Business Planning estimates for revenue, stock reorder targets, estimated reorder costs, staffing workload, and budget allocation.
+- AI Business Assistant with an actual-data rule-based fallback, and optional OpenAI responses.
+- Markdown and PDF business reports.
+- SHAP global and local explanations when LightGBM is the selected model.
+
+## Technology stack
+
+Python, Streamlit, pandas, NumPy, Plotly, scikit-learn, LightGBM, SHAP, statsmodels, ReportLab, and the optional OpenAI Python SDK.
+
+## Project structure
+
+- `app.py` — Streamlit navigation, dashboard, charts, upload flow, and forecast display.
+- `src/lightgbm_forecast.py` — aggregation, data quality checks, leakage-safe features, walk-forward model evaluation, selection, and intervals.
+- `src/revenue_forecast.py` — compatibility interface for existing forecast callers.
+- `src/uploaded_business_data.py` — CSV normalization and inventory, staffing, and budget calculations.
+- `src/ai_business_context.py` — aggregate, JSON-safe assistant/report context without row identifiers.
+- `src/ai_business_assistant.py` — OpenAI integration and rule-based fallback.
+- `src/shap_explainer.py` — LightGBM SHAP summaries and business-friendly feature labels.
+- `src/business_report.py` — Markdown and PDF report generation.
+- `tests/` — automated tests for forecasting, data handling, planning, assistant context, and reports.
+- `Data/Raw/` — Olist CSV source files used by the existing dashboard.
+
+## Installation
+
+Use Python 3.11 or newer in a virtual environment. From the project folder in PowerShell:
+
 ```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+If PowerShell blocks activation, run the application using the virtual environment's executable directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+## Run the dashboard
+
+From the repository root:
+
+```powershell
 streamlit run app.py
 ```
-Place Olist CSVs in `Data/Raw/`; existing screenshots are in `Screenshots/`.
 
-## Limitations and next steps
-A few dozen monthly observations make metrics and forecasts sensitive to the holdout. The baseline remains if LightGBM cannot train; prediction intervals are not provided. Future work: rolling-origin evaluation, calibrated intervals, seasonal naive comparisons, and drift monitoring.
+Streamlit prints a local address, usually `http://localhost:8501`. Open that address in a browser. The app loads the existing Olist tables from `Data/Raw/`; keep the CSV files in that directory when demonstrating the Olist dashboard.
 
+The first navigation row provides direct access to **Upload Business Data**, **Business Planning**, and **AI Business Assistant**. Upload data to populate the latter two planning pages. Uploaded records and plans are kept in the current Streamlit session.
 
-## Upload your own business data
+## CSV input requirements
 
-Choose **Upload Business Data** from the first navigation row (or the prominent button on the home page), download the header-only CSV template, then upload your sales CSV and map its columns. Date and revenue are required. Product/SKU and quantity enable product-level stock targets; current stock enables suggested reorder quantities. If row costs are also mapped, the app shows a rough historical cost-per-unit estimate for suggested purchases; it is not a supplier quote. Lead time, review interval, safety buffer, worker capacity, and budget allocation are adjustable assumptions. An order ID lets staffing use order counts; otherwise it uses uploaded units/rows. A row cost/expense column enables a rough cost and gross amount estimate. Forecast model results and historical-vs-predicted views are based on the uploaded series. **Business Planning** and **AI Business Assistant** use the validated data saved for the current Streamlit session.
+The minimum upload has a date column and a numeric revenue column. Optional columns can enable more calculations:
 
-## AI assistant and reports
+| Column | Enables |
+|---|---|
+| Product or SKU | Product-level demand and inventory tables |
+| Quantity / units sold | Demand and reorder estimates |
+| Current stock | Suggested reorder quantity |
+| Row cost / expense | Rough gross amount and historical reorder cost estimate |
+| Order ID | Unique order counts for staffing estimates |
+| Status | Consistent exclusion of `cancelled` and `canceled` rows |
 
-The assistant always has an actual-metrics rule-based mode. To enable OpenAI responses, set an API key in the shell before starting Streamlit:
+The upload accepts ordinary numeric values and common English-formatted values such as `$1,234.50` and `(25.00)` for a negative amount. Ambiguous decimal-comma formats should be converted to a clear numeric format before upload. Duplicate rows are reported where the forecasting source permits, but are not automatically deleted because repeated rows may be valid transactions. Valid negative revenue, such as refunds, is retained.
+
+Dates that cannot be parsed, missing/non-numeric revenue, boundary periods that appear incomplete, periods with no source rows, canceled-only periods, and unusual spikes are surfaced. A period with no source rows is unknown; it is not silently set to zero. A fully represented period containing only canceled transactions is recorded as zero revenue because those transactions are excluded. Partial boundary periods are excluded from fitting when detected. If there is an interior gap, evaluation uses the latest contiguous observed segment and warns that earlier history was omitted. Transaction dates alone cannot prove that the source export is complete; check the source-system coverage.
+
+## Forecasting methodology
+
+The forecasting tools aggregate revenue by calendar month, Monday-based week, or day. Monthly remains available. Feature engineering uses only observations before each prediction: revenue lags 1, 2, 3, 6, and 12; shifted rolling 3- and 6-period averages and standard deviation; time index; month, quarter, and seasonal sine/cosine values. Recursive multi-step predictions use prior predictions for later steps, never future actual revenue.
+
+Models are evaluated on comparable expanding-window chronological forecast origins. At each origin, models train on the past and predict the following horizon. Random splitting is not used. Selection uses pooled validation WAPE (sum of absolute error divided by sum of absolute actual revenue); when total absolute actual revenue is zero, WAPE is undefined and selection falls back to MAE. MAE, RMSE, R², and WAPE are reported. R² can be negative, meaning the predictions performed worse than predicting the validation-set average.
+
+The dashboard does not label a forecast reliable solely because a model returned a result. Its validation-supported status requires at least three origins, non-negative R², and better primary validation performance than the Naive model. Otherwise, it displays a warning. SARIMA is omitted when the series is too short for a comparable evaluation. Empirical 80% uncertainty intervals are displayed only when each forecast step has at least eight walk-forward residuals; these intervals are not guarantees. SHAP is displayed only when LightGBM wins validation-based model selection. SHAP describes patterns in the fitted model and does not establish causation.
+
+## AI Business Assistant configuration
+
+Without credentials, the assistant uses a rule-based fallback based on calculated aggregate context. OpenAI mode is optional. Set the key in the same PowerShell session before starting Streamlit:
 
 ```powershell
 $env:OPENAI_API_KEY = "your-api-key"
-$env:OPENAI_MODEL = "gpt-4o-mini"  # optional; choose a model enabled for your account
+$env:OPENAI_MODEL = "gpt-4o-mini"  # optional; use a model enabled for your account
 streamlit run app.py
 ```
 
-Or put the key/model in `.streamlit/secrets.toml` (keep this file private and out of Git):
+Alternatively, add `OPENAI_API_KEY` and optional `OPENAI_MODEL` to `.streamlit/secrets.toml`. Never commit the secrets file or paste an API key into source code. The application sends aggregate metrics and the question to OpenAI, not uploaded row-level records or order/customer identifiers. If the service call fails, the assistant falls back to the rules mode.
 
-```toml
-OPENAI_API_KEY = "your-api-key"
-OPENAI_MODEL = "gpt-4o-mini"
+## Reports
+
+In **Business Planning**, select **Generate Business Performance Report** and use the Markdown or PDF download. Reports are assembled from current session context and include available revenue, selected forecast and validation metrics, inventory, staffing, budget, and risks. A section is marked unavailable when its required fields were not supplied. Review source values and assumptions before presenting or acting on the estimates.
+
+## Testing and development checks
+
+Run the automated test suite from the repository root:
+
+```powershell
+python -m pytest -q
+python -m compileall -q app.py src
+git diff --check
 ```
 
-Only aggregate metrics and the question are sent to OpenAI; row-level records and order identifiers are not included. Without a key, the app clearly reports that rule-based replies are active. In **Business Planning**, generate and download a Markdown or PDF report built from the current upload. Profit and cost analysis requires a mapped cost field; reorder quantities require product, quantity, and current-stock fields. For remaining-budget estimates, enter an available budget and map costs. Forecasts and staffing counts remain estimates based on the selected data and assumptions.
+Use Streamlit's `AppTest` for UI smoke checks or start the app with `streamlit run app.py` for a manual demonstration. The project tests cover chronological validation, feature leakage, missing and invalid data, cancellations, zero and negative revenue, horizons, selection, upload planning, assistant context, and report output.
 
-The app does not connect to suppliers, payroll, or accounting systems. Inventory, staffing, and budget outputs are estimates from the uploaded file and user assumptions; check them against operational constraints before acting.
+## Demo checklist
+
+1. Start the app and show the Executive Overview and existing analytics tabs.
+2. Open **Forecasting** and explain model comparison, data quality warnings, and validation reliability.
+3. Open **Upload Business Data**, download the template, then upload a CSV with a date and revenue plus optional product, quantity, stock, cost, order ID, and status columns.
+4. Review upload warnings and forecast output, then open **Business Planning** for reorder, staffing, and budget assumptions.
+5. Ask a data-backed question in **AI Business Assistant** and generate the Markdown and PDF reports.
+
+Add screenshots to a `Screenshots/` directory if you want them embedded in a presentation or README; screenshots are not generated by the application.
+
+## Known limitations
+
+- Forecast validity depends on the history, source completeness, and business changes; the Olist history is short for some seasonal horizons and has an incomplete latest period.
+- A date range cannot prove that every source transaction was exported. Validate completeness with the system that produced the CSV.
+- Daily/weekly options work only when enough contiguous periods exist; monthly remains the primary business planning unit.
+- Reorder and staffing results are estimates based on historical rows and editable assumptions, not procurement or payroll recommendations.
+- Cost-based profit and remaining-budget calculations require correctly mapped cost data and may not include overhead, tax, returns, or all expense categories.
+- The application does not connect to suppliers, point-of-sale systems, accounting platforms, or workforce software.
+- The OpenAI feature requires user-provided credentials, network access, and an enabled model; the deterministic rule-based fallback remains available without it.
+- This repository has not been audited for production deployment, security hardening, or multi-user persistence.

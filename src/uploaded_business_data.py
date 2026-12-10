@@ -3,9 +3,24 @@ import numpy as np
 import pandas as pd
 
 
+def _parse_numeric(values):
+    """Parse numbers and common English currency/grouped-number formats safely."""
+    text = values.astype("string").str.strip()
+    negative = text.str.match(r"^\(.*\)$", na=False)
+    text = text.str.replace(r"^\((.*)\)$", r"\1", regex=True)
+    # Reject ambiguous decimal-comma values such as 1,25 instead of silently
+    # turning them into 125. Grouped thousands (1,234) remain supported.
+    comma_only = text.str.contains(",", na=False) & ~text.str.contains(r"[.]", na=False)
+    valid_grouping = text.str.match(r"^-?\d{1,3}(,\d{3})+$", na=False)
+    text = text.mask(comma_only & ~valid_grouping)
+    text = text.str.replace(r"[$€£₹,\s]", "", regex=True)
+    parsed = pd.to_numeric(text, errors="coerce")
+    return parsed.where(~negative, -parsed)
+
+
 def normalize_uploaded_sales(raw, date_col, revenue_col, product_col=None,
                              units_col=None, stock_col=None, cost_col=None,
-                             order_col=None):
+                             order_col=None, status_col=None):
     """Map user-selected CSV columns to a small, consistent sales schema."""
     if raw is None or raw.empty:
         raise ValueError("The uploaded CSV has no rows.")
@@ -13,43 +28,75 @@ def normalize_uploaded_sales(raw, date_col, revenue_col, product_col=None,
         raise ValueError("Choose valid date and revenue columns.")
     d = pd.DataFrame(index=raw.index)
     d["date"] = pd.to_datetime(raw[date_col], errors="coerce")
-    d["revenue"] = pd.to_numeric(raw[revenue_col], errors="coerce")
+    d["revenue"] = _parse_numeric(raw[revenue_col])
     d["product"] = raw[product_col].astype("string").fillna("Unspecified product").str.strip() if product_col else "All products"
-    d["units"] = pd.to_numeric(raw[units_col], errors="coerce") if units_col else 1.0
+    d["units"] = _parse_numeric(raw[units_col]) if units_col else 1.0
     d["units"] = d["units"].fillna(0).clip(lower=0)
-    d["stock"] = pd.to_numeric(raw[stock_col], errors="coerce") if stock_col else np.nan
-    d["cost"] = pd.to_numeric(raw[cost_col], errors="coerce") if cost_col else np.nan
+    d["stock"] = _parse_numeric(raw[stock_col]) if stock_col else np.nan
+    d["cost"] = _parse_numeric(raw[cost_col]) if cost_col else np.nan
     d["order_id"] = raw[order_col].astype("string") if order_col else pd.Series(
         [f"row-{i}" for i in range(len(raw))], index=raw.index, dtype="string"
     )
+    if status_col:
+        if status_col not in raw:
+            raise ValueError("Choose a valid order status column.")
+        d["status"] = raw[status_col].astype("string")
     before = len(d)
+    cancelled_rows = 0
+    if status_col and status_col in raw:
+        raw_cancelled = raw[status_col].astype("string").str.strip().str.lower().isin(["cancelled", "canceled"])
+        cancelled_rows = int(raw_cancelled.sum())
+    else:
+        raw_cancelled = pd.Series(False, index=raw.index)
+    source_mask = d["date"].notna()
+    source_dates = d.loc[source_mask, "date"]
+    source_min_date = source_dates.min() if len(source_dates) else None
+    source_max_date = source_dates.max() if len(source_dates) else None
+    cancelled_dates = d.loc[raw_cancelled & d["date"].notna(), "date"].tolist()
+    invalid_date_rows = int(d["date"].isna().sum())
+    invalid_revenue_rows = int((~raw_cancelled & (d["revenue"].isna() | ~np.isfinite(d["revenue"].fillna(0)))).sum())
+    invalid_revenue_dates = d.loc[~raw_cancelled & d["date"].notna() &
+                                  (d["revenue"].isna() | ~np.isfinite(d["revenue"].fillna(0))), "date"].tolist()
     d = d.dropna(subset=["date", "revenue"])
-    d = d[np.isfinite(d["revenue"]) & (d["revenue"] >= 0)].copy()
+    d = d[np.isfinite(d["revenue"])].copy()
+    if "status" in d:
+        cancelled = d["status"].str.strip().str.lower().isin(["cancelled", "canceled"])
+        d = d.loc[~cancelled].copy()
     if d.empty:
-        raise ValueError("No rows remain with a valid date and non-negative revenue.")
+        raise ValueError("No rows remain with a valid date and finite numeric revenue.")
     d["product"] = d["product"].replace("", "Unspecified product")
     d["Month"] = d["date"].dt.to_period("M").dt.to_timestamp()
     info = {
         "input_rows": before,
         "valid_rows": len(d),
-        "dropped_rows": before - len(d),
+        "dropped_rows": before - len(d) - cancelled_rows,
+        "cancelled_rows_excluded": cancelled_rows,
         "has_product": product_col is not None,
         "has_units": units_col is not None,
         "has_stock": stock_col is not None,
         "has_cost": cost_col is not None,
         "has_order_id": order_col is not None,
+        "has_status": status_col is not None,
     }
     cleaned = d.reset_index(drop=True)
     cleaned.attrs["has_order_id"] = info["has_order_id"]
+    cleaned.attrs["input_rows"] = before
+    cleaned.attrs["exact_duplicate_rows_reported_not_removed"] = int(raw.duplicated().sum())
+    cleaned.attrs["source_min_date"] = source_min_date
+    cleaned.attrs["source_max_date"] = source_max_date
+    cleaned.attrs["cancelled_rows_excluded"] = cancelled_rows
+    cleaned.attrs["cancelled_dates"] = cancelled_dates
+    cleaned.attrs["invalid_date_rows"] = invalid_date_rows
+    cleaned.attrs["invalid_revenue_rows"] = invalid_revenue_rows
+    cleaned.attrs["invalid_revenue_dates"] = invalid_revenue_dates
     return cleaned, info
 
 
-def monthly_revenue(data):
-    monthly = data.groupby("Month", as_index=False)["revenue"].sum().rename(columns={"revenue": "Revenue"})
-    if monthly.empty:
-        return pd.DataFrame(columns=["Month", "Revenue"])
-    dates = pd.date_range(monthly["Month"].min(), monthly["Month"].max(), freq="MS")
-    return monthly.set_index("Month").reindex(dates, fill_value=0).rename_axis("Month").reset_index()
+def monthly_revenue(data, frequency="M", return_quality=False):
+    from src.lightgbm_forecast import prepare_revenue_series
+    return prepare_revenue_series(data, "date", "revenue", frequency,
+                                  "status" if "status" in data.columns else None,
+                                  return_quality=return_quality)
 
 
 def inventory_plan(data, lead_days=14, review_days=7, safety_days=14):

@@ -23,7 +23,9 @@ def rule_based_answer(question, context):
         parts.append(f"Recent monthly revenue {context.get('recent_monthly_direction', 'is unavailable')}." )
         forecast = context.get("forecast") or {}
         if forecast:
-            parts.append(f"The lowest-MAE holdout model was {forecast.get('best_model_by_holdout_mae') or 'not available'}. Forecasts are estimates, not guaranteed outcomes.")
+            parts.append(f"The selected model was {forecast.get('selected_model') or forecast.get('best_model_by_holdout_mae') or 'not available'}, using walk-forward {forecast.get('selection_metric') or 'validation'}. It had {forecast.get('validation_origins', 0)} validation origin(s); forecasts are estimates, not guarantees.")
+            if not forecast.get("reliable", False):
+                parts.append("Validation did not demonstrate that this forecast is reliable enough to treat as a dependable plan.")
             if forecast.get("warning"):
                 parts.append(f"Forecast limitation: {forecast['warning']}")
             scores = forecast.get("metrics") or []
@@ -32,9 +34,9 @@ def rule_based_answer(question, context):
                 for row in scores:
                     if not isinstance(row, dict):
                         continue
-                    score_text.append(f"{row.get('Model', 'Model')}: MAE {_money(row.get('MAE'))}, RMSE {_money(row.get('RMSE'))}, R-squared {_money(row.get('R²'))}")
+                    score_text.append(f"{row.get('Model', 'Model')}: MAE {_money(row.get('MAE'))}, RMSE {_money(row.get('RMSE'))}, R-squared {_money(row.get('R²'))}, WAPE {row.get('WAPE (%)', 'not available')}%")
                 if score_text:
-                    parts.append("Holdout comparison: " + "; ".join(score_text) + ". MAE is the average absolute miss; RMSE penalizes larger misses more; R-squared compares predictions with a simple average baseline and may be negative.")
+                    parts.append("Expanding-window walk-forward comparison: " + "; ".join(score_text) + ". MAE is the average absolute miss; RMSE penalizes larger misses more; R-squared compares predictions with a simple average baseline and may be negative; WAPE scales absolute errors by total absolute actual revenue.")
             if "lightgbm" in q:
                 parts.append("LightGBM is a gradient-boosted decision-tree method. This app uses calendar, lag, and rolling-history features, then compares predictions against a chronological holdout. A small or unusual history can make those estimates unreliable.")
         elif any(x in q for x in ("forecast", "predict", "lightgbm", "mae", "rmse")):
@@ -59,7 +61,7 @@ def rule_based_answer(question, context):
             parts.append(f"At the estimated costs, {b['budget_utilization_percent']:.1f}% of the available budget would be used, leaving {_money(b['budget_remaining'])}.")
         if b and not b.get("cost_estimate_available"):
             parts.append("Costs were not mapped, so expense and remaining-budget conclusions are unavailable.")
-    if any(x in q for x in ("improve", "recommend", "action", "should i", "opportunity", "risk")):
+    if any(x in q for x in ("improve", "recommend", "action", "should i", "opportunity", "risk", "attention")):
         actions = []
         if context.get("recent_monthly_direction") == "decreased":
             actions.append("Review the latest monthly sales and compare product mix and promotions before increasing commitments.")
@@ -92,9 +94,18 @@ def _get_secret(name):
 
 def answer_question(question, context, history=None, provider="openai"):
     """Use OpenAI when configured; otherwise return a clearly rule-based answer."""
+    # Give short rule-based follow-ups the topic of the latest user question.
+    # This preserves simple conversational context without inventing new facts.
+    effective_question = str(question or "")
+    followup_markers = ("why", "how so", "what about that", "explain that", "tell me more", "which one")
+    if len(effective_question.split()) <= 6 and any(marker in effective_question.lower() for marker in followup_markers):
+        previous_user = next((item.get("content", "") for item in reversed(history or [])
+                              if item.get("role") == "user"), "")
+        if previous_user:
+            effective_question = f"{previous_user}. Follow-up: {effective_question}"
     api_key = _get_secret("OPENAI_API_KEY") if provider == "openai" else None
     if not api_key:
-        return rule_based_answer(question, context), "rules"
+        return rule_based_answer(effective_question, context), "rules"
     try:
         from openai import OpenAI
         client = OpenAI(api_key=api_key, base_url=_get_secret("OPENAI_BASE_URL") or None)
@@ -115,4 +126,4 @@ def answer_question(question, context, history=None, provider="openai"):
         )
         return response.choices[0].message.content or rule_based_answer(question, context), "openai"
     except Exception as exc:
-        return rule_based_answer(question, context) + f" (AI service unavailable; used the rule-based assistant: {type(exc).__name__}.)", "rules"
+        return rule_based_answer(effective_question, context) + f" (AI service unavailable; used the rule-based assistant: {type(exc).__name__}.)", "rules"

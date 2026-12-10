@@ -5,7 +5,10 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from src.data_loader import load_data
-from src.lightgbm_forecast import prepare_monthly_revenue, evaluate_and_forecast, supported_horizons
+from src.lightgbm_forecast import (
+    prepare_monthly_revenue, prepare_revenue_series, evaluate_and_forecast,
+    supported_horizons, supported_period_horizons,
+)
 from src.shap_explainer import explain_lightgbm, business_explanation
 
 from src.business_metrics import (
@@ -524,7 +527,7 @@ def download_csv_button(df, filename, label="⬇️ Download CSV"):
             data=df.to_csv(index=False).encode("utf-8"),
             file_name=filename,
             mime="text/csv",
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -544,11 +547,11 @@ if selected_page == "Executive Overview":
     st.markdown("### Start here")
     nav1, nav2, nav3 = st.columns(3)
     nav1.button("📤 Upload Business Data", key="home_upload", type="primary",
-        use_container_width=True, on_click=lambda: st.session_state.update(main_page="Upload Business Data"))
+        width="stretch", on_click=lambda: st.session_state.update(main_page="Upload Business Data"))
     nav2.button("📊 Business Planning", key="home_planning", type="primary",
-        use_container_width=True, on_click=lambda: st.session_state.update(main_page="Business Planning"))
+        width="stretch", on_click=lambda: st.session_state.update(main_page="Business Planning"))
     nav3.button("🤖 AI Business Assistant", key="home_assistant", type="primary",
-        use_container_width=True, on_click=lambda: st.session_state.update(main_page="AI Business Assistant"))
+        width="stretch", on_click=lambda: st.session_state.update(main_page="AI Business Assistant"))
     st.divider()
     st.caption("High-level business performance and operational health.")
     # KPI CARDS
@@ -684,7 +687,7 @@ if selected_page == "Executive Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -717,7 +720,7 @@ if selected_page == "Executive Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -750,7 +753,7 @@ if selected_page == "Executive Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -783,7 +786,7 @@ if selected_page == "Executive Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -817,7 +820,7 @@ if selected_page == "Executive Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -1111,7 +1114,7 @@ elif selected_page == "Customer Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -1124,7 +1127,7 @@ elif selected_page == "Customer Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -1229,7 +1232,7 @@ elif selected_page == "Customer Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -1262,7 +1265,7 @@ elif selected_page == "Customer Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -1294,7 +1297,7 @@ elif selected_page == "Customer Intelligence":
                     "Value_Segment"
                 ]
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1424,7 +1427,7 @@ elif selected_page == "Customer Intelligence":
                 hovermode="x unified"
             )
 
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         st.subheader("👥 Monthly Active Customers")
 
@@ -1446,7 +1449,7 @@ elif selected_page == "Customer Intelligence":
                 yaxis_title="Active Customers"
             )
 
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         st.subheader("🔄 Returning Customer Rate")
 
@@ -1469,7 +1472,7 @@ elif selected_page == "Customer Intelligence":
                 hovermode="x unified"
             )
 
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         st.subheader("🔥 Cohort Retention Heatmap")
 
@@ -1496,7 +1499,7 @@ elif selected_page == "Customer Intelligence":
 
             fig.update_layout(height=650)
 
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
         st.subheader("📋 Cohort Retention Data")
 
@@ -1510,7 +1513,7 @@ elif selected_page == "Customer Intelligence":
 
             st.dataframe(
                 cohort_display,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -1526,7 +1529,7 @@ elif selected_page == "Customer Intelligence":
 
             st.dataframe(
                 monthly_display,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -1695,7 +1698,7 @@ elif selected_page == "Product & Seller":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1741,7 +1744,7 @@ elif selected_page == "Product & Seller":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1787,7 +1790,7 @@ elif selected_page == "Product & Seller":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1911,7 +1914,7 @@ elif selected_page == "Geographic Intelligence":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1947,7 +1950,7 @@ elif selected_page == "Geographic Intelligence":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -1980,7 +1983,7 @@ elif selected_page == "Geographic Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -2015,7 +2018,7 @@ elif selected_page == "Geographic Intelligence":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -2055,7 +2058,7 @@ elif selected_page == "Geographic Intelligence":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -2095,7 +2098,7 @@ elif selected_page == "Geographic Intelligence":
 
             st.dataframe(
                 delivery_display,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -2139,7 +2142,7 @@ elif selected_page == "Geographic Intelligence":
 
             st.plotly_chart(
                 fig,
-                use_container_width=True
+                width="stretch"
             )
 
 
@@ -2195,7 +2198,7 @@ elif selected_page == "Geographic Intelligence":
 
         st.dataframe(
             state_display,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -2275,42 +2278,131 @@ elif selected_page == "Geographic Intelligence":
 
 elif selected_page == "Forecasting":
     st.markdown("## 🔮 Revenue Forecasting")
-    st.caption("Historical results are actuals; future values are model estimates.")
+    st.caption("Compare out-of-sample forecasts and see how uncertain the available evidence is.")
     st.divider()
-    # Sum split payment records by order before monthly revenue aggregation.
-    fo=filtered_orders[["order_id","order_purchase_timestamp"]].copy()
-    fo["order_purchase_timestamp"]=pd.to_datetime(fo["order_purchase_timestamp"],errors="coerce")
-    fp=filtered_payments.groupby("order_id",as_index=False)["payment_value"].sum()
-    monthly=prepare_monthly_revenue(fo.merge(fp,on="order_id",how="inner"))
-    horizons=supported_horizons(len(monthly))
-    if len(monthly)<3: st.warning("At least three monthly observations are needed for the trend baseline.")
-    else:
-        choices=horizons or [3];default=6 if 6 in choices else (3 if 3 in choices else choices[-1])
-        horizon=st.selectbox("Forecast horizon (months)",choices,index=choices.index(default),format_func=lambda n:f"{n} Months",disabled=not horizons)
-        result=evaluate_and_forecast(monthly,horizon)
-        if result["warning"]:st.info(result["warning"])
-        if not horizons:st.info(f"{len(monthly)} months available; horizon choices begin at 18 months.")
-        fig=go.Figure();fig.add_trace(go.Scatter(x=monthly.Month,y=monthly.Revenue,mode="lines+markers",name="Actual revenue"))
-        fig.update_layout(title="Monthly Historical Revenue",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
-        fig=go.Figure();fig.add_trace(go.Scatter(x=monthly.Month,y=monthly.Revenue,mode="lines+markers",name="Actual"))
-        fig.add_trace(go.Scatter(x=result["baseline_future"].Month,y=result["baseline_future"].Revenue,mode="lines+markers",name="Trend baseline",line=dict(dash="dash")))
-        if not result["lightgbm_future"].empty:fig.add_trace(go.Scatter(x=result["lightgbm_future"].Month,y=result["lightgbm_future"].Revenue,mode="lines+markers",name="LightGBM",line=dict(dash="dot")))
-        fig.update_layout(title=f"Future Revenue Estimates — {horizon} Months",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
-        st.caption("Future values are predictions, not observed business results.")
-        future=result["baseline_future"].rename(columns={"Revenue":"Trend baseline"}).copy()
-        if not result["lightgbm_future"].empty:future["LightGBM"]=result["lightgbm_future"].Revenue.to_numpy()
-        future["Month"]=future.Month.dt.strftime("%Y-%m");st.subheader("Future Revenue Predictions");st.dataframe(future.round(2),use_container_width=True,hide_index=True)
-        st.subheader("Chronological Holdout: Actual vs Predicted");h=result["holdout"];fig=go.Figure()
-        fig.add_trace(go.Scatter(x=h.Month,y=h.Actual,mode="lines+markers",name="Actual"));fig.add_trace(go.Scatter(x=h.Month,y=h["Baseline Predicted"],mode="lines+markers",name="Trend baseline"))
-        if "LightGBM Predicted" in h:fig.add_trace(go.Scatter(x=h.Month,y=h["LightGBM Predicted"],mode="lines+markers",name="LightGBM"))
-        fig.update_layout(title="Holdout Actual vs Predicted Revenue",xaxis_title="Month",yaxis_title="Revenue",hovermode="x unified");st.plotly_chart(fig,use_container_width=True)
-        st.subheader("Model Performance Comparison (chronological holdout)");st.dataframe(result["metrics"].round(3),use_container_width=True,hide_index=True)
-        if not result["metrics"].empty:
-            w=result["metrics"].sort_values("MAE").iloc[0];st.info(f"Lowest holdout MAE: {w['Model']} ({w['MAE']:,.2f}) over {len(h)} month(s).")
-        if result["model"] is not None:
+    grain_label = st.selectbox("Forecast time unit", ["Monthly", "Weekly", "Daily"], key="forecast_grain")
+    grain = {"Monthly": "M", "Weekly": "W", "Daily": "D"}[grain_label]
+    # Aggregate payment installments once per order; left-join so cancelled orders
+    # without a payment row are still counted and explicitly excluded by the pipeline.
+    order_cols = ["order_id", "order_purchase_timestamp"]
+    if "order_status" in filtered_orders:
+        order_cols.append("order_status")
+    fo = filtered_orders[order_cols].copy()
+    fo["order_purchase_timestamp"] = pd.to_datetime(fo["order_purchase_timestamp"], errors="coerce")
+    fp = filtered_payments.groupby("order_id", as_index=False)["payment_value"].sum()
+    transactions = fo.merge(fp, on="order_id", how="left")
+    series, quality = prepare_revenue_series(
+        transactions, "order_purchase_timestamp", "payment_value", grain,
+        "order_status" if "order_status" in transactions else None, return_quality=True,
+    )
+    valid_tail = series["Revenue"].notna().to_numpy()
+    last_valid = max((i for i, observed in enumerate(valid_tail) if observed), default=-1)
+    through_last_valid = valid_tail[:last_valid + 1]
+    last_gap = max((i for i, observed in enumerate(through_last_valid) if not observed), default=-1)
+    contiguous_history = int(through_last_valid[last_gap + 1:].sum())
+    horizons = supported_period_horizons(contiguous_history, grain)
+    choices = horizons or ([3, 6, 12] if grain == "M" else ([7, 14, 30] if grain == "D" else [4, 8, 13]))
+    default_horizon = 3 if grain == "M" else (7 if grain == "D" else 4)
+    horizon = st.selectbox(
+        f"Forecast horizon ({grain_label.lower()} periods)", choices,
+        index=choices.index(default_horizon) if default_horizon in choices else 0,
+        disabled=not horizons,
+    )
+    result = evaluate_and_forecast(series, horizon, frequency=grain, quality=quality)
+    with st.expander("Data quality and aggregation checks", expanded=True):
+        q1, q2, q3, q4 = st.columns(4)
+        q1.metric("Input transactions", f"{quality['input_rows']:,}")
+        q2.metric("Cancelled excluded", f"{quality['cancelled_rows_excluded']:,}")
+        q3.metric("Missing / invalid dates", f"{quality['missing_or_invalid_dates']:,}")
+        q4.metric("Missing / invalid revenue", f"{quality['missing_or_invalid_revenue']:,}")
+        st.caption(
+            f"{quality['negative_revenue_rows_retained']:,} negative revenue rows retained; "
+            f"{quality['exact_duplicate_rows_reported_not_removed']:,} exact duplicate rows reported, not removed; "
+            f"{len(quality.get('unobserved_periods', [])):,} periods have no source rows and remain unknown. "
+            "Cancelled/canceled orders are excluded; other statuses remain if payment data exists."
+        )
+        if quality["partial_start_period_possible"] or quality["partial_end_period_possible"]:
+            st.warning("The first or latest aggregation period may be partial and is excluded from model fitting. Check source coverage before using the estimate.")
+        if quality.get("cancelled_only_periods"):
+            st.warning("Cancelled-only period(s) were detected. They are kept separate from observed zero-sales periods; canceled revenue is excluded.")
+        if quality.get("unobserved_periods"):
+            st.warning("Some periods contain no source rows. Their revenue is unknown, not assumed to be zero; forecasting uses only the latest contiguous observed history.")
+        if quality.get("incomplete_periods_excluded"):
+            st.caption("Incomplete periods excluded: " + ", ".join(quality["incomplete_periods_excluded"]))
+        if quality.get("invalid_revenue_periods"):
+            st.warning("Period(s) with missing or invalid revenue were left unknown: " + ", ".join(quality["invalid_revenue_periods"]))
+        if quality.get("low_coverage_boundary_periods"):
+            st.warning("Boundary period(s) have unusually few transaction rows versus recent history and may reflect an incomplete export: " + ", ".join(quality["low_coverage_boundary_periods"]) + ". Observed totals remain visible for review but are excluded from model fitting.")
+        if quality["unusual_spikes"]:
+            st.warning("Unusual revenue spikes were flagged for review and retained in the series.")
+            st.dataframe(pd.DataFrame(quality["unusual_spikes"]), width="stretch", hide_index=True)
+        else:
+            st.caption("No periods crossed the robust spike-screening threshold, or there are too few periods to screen.")
+    if contiguous_history < 2:
+        st.warning("At least two valid aggregated periods are needed to show a forecast.")
+    if not horizons:
+        st.warning(f"{contiguous_history} contiguous usable {grain_label.lower()} periods are available. More history is needed for the selected forecast horizons and walk-forward comparison.")
+    if result["warning"]:
+        st.warning(result["warning"])
+    if not series.empty and not result["selected_future"].empty:
+        st.subheader("Historical actuals and selected forecast")
+        fig = go.Figure()
+        actual_column = "Observed Revenue" if "Observed Revenue" in series else "Revenue"
+        fig.add_trace(go.Scatter(x=series.Month, y=series[actual_column], mode="lines+markers", name="Actual revenue"))
+        future = result["selected_future"]
+        if result["intervals_available"]:
+            fig.add_trace(go.Scatter(x=future.Month, y=future["Upper 80% interval"],
+                line=dict(width=0), showlegend=False, hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=future.Month, y=future["Lower 80% interval"],
+                fill="tonexty", fillcolor="rgba(124,58,237,.18)", line=dict(width=0),
+                name="80% validation interval", hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=future.Month, y=future.Revenue, mode="lines+markers",
+            name=f"Forecast — {result['best_model']}", line=dict(dash="dash", color="#A78BFA")))
+        fig.add_vline(x=result["monthly"].Month.iloc[-1], line_dash="dot", line_color="#94A3B8")
+        fig.update_layout(title=f"Actual revenue and {grain_label.lower()} forecast",
+            xaxis_title="Period", yaxis_title="Revenue", hovermode="x unified")
+        st.plotly_chart(fig, width="stretch")
+        st.caption("Solid line = observed actuals. Dashed line = selected model's future estimate.")
+        st.subheader("Selected model")
+        st.write(f"**{result['best_model']}** selected by walk-forward {result['selection_metric']} across {len(result['origins'])} expanding-window origin(s).")
+        if result["reliable"]:
+            st.info("Validation performance beat the Naive reference, had non-negative R², and included at least three forecast origins. Treat results as planning guidance and monitor new actuals.")
+        else:
+            st.warning("Validation does not establish a reliable forecast for this series. Use the selected output as an unvalidated or uncertain reference, not as a guarantee.")
+        chosen = result["metrics"][result["metrics"]["Model"] == result["best_model"]] if not result["metrics"].empty else pd.DataFrame()
+        if not chosen.empty:
+            row = chosen.iloc[0]
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("MAE", f"{row['MAE']:,.2f}")
+            m2.metric("RMSE", f"{row['RMSE']:,.2f}")
+            m3.metric("R²", f"{row['R²']:.3f}" if pd.notna(row["R²"]) else "Unavailable")
+            m4.metric("WAPE", f"{row['WAPE (%)']:.2f}%" if pd.notna(row["WAPE (%)"]) else "Undefined (zero actuals)")
+        st.subheader("Walk-forward model comparison")
+        st.dataframe(result["metrics"].round(3), width="stretch", hide_index=True)
+        if result["intervals_available"]:
+            st.caption("80% intervals use empirical 10th–90th percentile walk-forward residuals, with at least eight errors per horizon step.")
+        else:
+            st.caption("Uncertainty intervals are hidden because there are not enough comparable walk-forward residuals to support them.")
+        future_view = future.copy()
+        future_view["Month"] = future_view["Month"].dt.strftime("%Y-%m-%d")
+        st.subheader("Future revenue predictions")
+        st.dataframe(future_view.round(2), width="stretch", hide_index=True)
+        if not result["holdout"].empty:
+            st.subheader("Latest walk-forward origin: actual vs predicted")
+            holdout = result["holdout"]
+            hfig = go.Figure()
+            hfig.add_trace(go.Scatter(x=holdout.Month, y=holdout.Actual,
+                                      mode="lines+markers", name="Actual"))
+            if result["best_model"] in holdout:
+                hfig.add_trace(go.Scatter(x=holdout.Month, y=holdout[result["best_model"]],
+                    mode="lines+markers", name=f"Predicted — {result['best_model']}"))
+            hfig.update_layout(title="Most recent walk-forward forecast", xaxis_title="Period",
+                               yaxis_title="Revenue", hovermode="x unified")
+            st.plotly_chart(hfig, width="stretch")
+        if result["best_model"] == "LightGBM" and result["model"] is not None:
             e=explain_lightgbm(result["model"],result["X_train"]);st.subheader("SHAP Explainability")
             if e["available"]:
-                fig=px.bar(e["importance"].head(12).sort_values("Mean absolute SHAP"),x="Mean absolute SHAP",y="Feature",orientation="h",title="Global SHAP Importance");st.plotly_chart(fig,use_container_width=True)
+                fig=px.bar(e["importance"].head(12).sort_values("Mean absolute SHAP"),x="Mean absolute SHAP",y="Feature",orientation="h",title="Global SHAP Importance");st.plotly_chart(fig,width="stretch")
                 try:
                     import matplotlib.pyplot as plt
                     shap=e["shap"];fig=plt.figure();shap.summary_plot(e["values"],result["X_train"],show=False,plot_type="dot");st.pyplot(fig,clear_figure=True);plt.close(fig)
@@ -2319,15 +2411,8 @@ elif selected_page == "Forecasting":
                 except Exception as err:st.caption(f"SHAP plots could not render: {err}")
                 st.write(business_explanation(e))
             else:st.info(e["message"])
-        st.subheader("Forecasting Insights")
-        if len(monthly)>1:
-            cur,prev=float(monthly.Revenue.iloc[-1]),float(monthly.Revenue.iloc[-2])
-            if prev:
-                pct=(cur-prev)/abs(prev)*100;st.write(f"Actual revenue {'increased' if pct>=0 else 'decreased'} by {abs(pct):.1f}% from the prior month.")
-            else:st.write("Prior month revenue was zero; percentage change is undefined.")
-        selected=result["lightgbm_future"] if result["best_model"]=="LightGBM" else result["baseline_future"]
-        if not selected.empty:st.write(f"Lowest-MAE holdout model: **{result['best_model']}**. Its average monthly estimate is {selected.Revenue.mean():,.2f}.")
-        st.caption("Short history and one holdout limit certainty; prediction intervals are not calculated.")
+    if series.empty:
+        st.warning("No usable transactions remain after date, revenue, and cancellation checks.")
 
     # ============================================================
 
@@ -2383,11 +2468,14 @@ elif selected_page == "Upload Business Data":
                     index=([blank]+cols).index(guess(["row_cost","cost","expense","cost_amount"])) if guess(["row_cost","cost","expense","cost_amount"]) in cols else 0,key="upload_cost")
                 order_col = m7.selectbox("Order ID (optional)", [blank]+cols,
                     index=([blank]+cols).index(guess(["order_id","order","invoice","transaction_id"])) if guess(["order_id","order","invoice","transaction_id"]) in cols else 0,key="upload_order")
+                status_col = st.selectbox("Order status (optional; canceled rows will be excluded)", [blank]+cols,
+                    index=([blank]+cols).index(guess(["order_status","status"])) if guess(["order_status","status"]) in cols else 0,key="upload_status")
                 product_col = None if product_col == blank else product_col
                 units_col = None if units_col == blank else units_col
                 stock_col = None if stock_col == blank else stock_col
                 cost_col = None if cost_col == blank else cost_col
                 order_col = None if order_col == blank else order_col
+                status_col = None if status_col == blank else status_col
                 from src.uploaded_business_data import (
                     normalize_uploaded_sales, monthly_revenue, inventory_plan,
                     staffing_plan, budget_plan
@@ -2395,7 +2483,7 @@ elif selected_page == "Upload Business Data":
                 try:
                     uploaded, upload_info = normalize_uploaded_sales(
                         raw_upload, date_col, revenue_col, product_col,
-                        units_col, stock_col, cost_col, order_col
+                        units_col, stock_col, cost_col, order_col, status_col
                     )
                     uploaded.attrs["has_order_id"] = upload_info["has_order_id"]
                     st.session_state["uploaded_sales_data"] = uploaded
@@ -2403,45 +2491,66 @@ elif selected_page == "Upload Business Data":
                     st.success(
                         f"Using {upload_info['valid_rows']:,} valid rows "
                         f"from {upload_info['input_rows']:,}. "
-                        f"Skipped {upload_info['dropped_rows']:,} invalid rows."
+                        f"Skipped {upload_info['dropped_rows']:,} invalid rows; "
+                        f"excluded {upload_info['cancelled_rows_excluded']:,} canceled rows."
                     )
-                    monthly_upload = monthly_revenue(uploaded)
+                    monthly_upload, upload_quality = monthly_revenue(uploaded, return_quality=True)
+                    upload_quality["cancelled_rows_excluded"] = upload_info["cancelled_rows_excluded"]
+                    with st.expander("Uploaded data quality checks"):
+                        st.caption(
+                            f"Invalid dates: {upload_quality['missing_or_invalid_dates']:,}; "
+                            f"invalid/missing revenue: {upload_quality['missing_or_invalid_revenue']:,}; "
+                            f"negative revenue rows retained: {upload_quality['negative_revenue_rows_retained']:,}; "
+                            f"periods with no rows left unknown: {len(upload_quality.get('unobserved_periods', [])):,}."
+                        )
+                        if upload_quality.get("partial_start_period_possible") or upload_quality.get("partial_end_period_possible"):
+                            st.warning("An upload boundary period may be incomplete and is excluded from model fitting.")
+                        if upload_quality.get("cancelled_only_periods"):
+                            st.warning("Cancelled-only periods were detected and remain separate from true zero-sales periods.")
+                        if upload_quality.get("unobserved_periods"):
+                            st.warning("Months with no source rows are unknown; they are not treated as zero revenue.")
+                        if upload_quality.get("invalid_revenue_periods"):
+                            st.warning("Months containing invalid or missing revenue were excluded from model fitting: " + ", ".join(upload_quality["invalid_revenue_periods"]))
+                        if upload_quality.get("low_coverage_boundary_periods"):
+                            st.warning("Boundary month(s) have unusually few rows and may reflect an incomplete export: " + ", ".join(upload_quality["low_coverage_boundary_periods"]) + ". Observed totals remain visible for review but are excluded from model fitting.")
+                        if upload_quality["unusual_spikes"]:
+                            st.warning("Unusual revenue spikes were flagged and retained.")
+                            st.dataframe(pd.DataFrame(upload_quality["unusual_spikes"]), width="stretch", hide_index=True)
                     st.subheader("Revenue planning")
-                    horizon_choices = supported_horizons(len(monthly_upload))
+                    valid_upload = monthly_upload["Revenue"].notna().to_numpy()
+                    upload_last_valid = max((i for i, observed in enumerate(valid_upload) if observed), default=-1)
+                    through_upload_last_valid = valid_upload[:upload_last_valid + 1]
+                    upload_last_gap = max((i for i, observed in enumerate(through_upload_last_valid) if not observed), default=-1)
+                    usable_upload_history = int(through_upload_last_valid[upload_last_gap + 1:].sum())
+                    horizon_choices = supported_horizons(usable_upload_history)
                     if not horizon_choices:
                         horizon_choices = [3]
                         st.info(
-                            "This file has fewer than 18 months. A 3-month trend preview "
-                            "is shown; LightGBM needs more history."
+                            "This file does not yet have enough history for several walk-forward origins. "
+                            "A 3-month reference forecast will be shown with a reliability warning."
                         )
                     horizon = st.selectbox("Planning horizon", horizon_choices,
                         format_func=lambda n: f"{n} months", key="upload_horizon")
-                    forecast_result = evaluate_and_forecast(monthly_upload, horizon)
+                    forecast_result = evaluate_and_forecast(monthly_upload, horizon, quality=upload_quality)
                     st.session_state["uploaded_monthly"] = monthly_upload
                     st.session_state["uploaded_forecast"] = forecast_result
                     if forecast_result["warning"]:
-                        st.caption(forecast_result["warning"])
+                        st.warning(forecast_result["warning"])
                     chart = go.Figure()
-                    chart.add_trace(go.Scatter(x=monthly_upload.Month,y=monthly_upload.Revenue,
+                    upload_actual_column = "Observed Revenue" if "Observed Revenue" in monthly_upload else "Revenue"
+                    chart.add_trace(go.Scatter(x=monthly_upload.Month,y=monthly_upload[upload_actual_column],
                         mode="lines+markers",name="Uploaded actual revenue"))
-                    chart.add_trace(go.Scatter(x=forecast_result["baseline_future"].Month,
-                        y=forecast_result["baseline_future"].Revenue,mode="lines+markers",
-                        name="Trend estimate",line=dict(dash="dash")))
-                    if not forecast_result["lightgbm_future"].empty:
-                        chart.add_trace(go.Scatter(x=forecast_result["lightgbm_future"].Month,
-                            y=forecast_result["lightgbm_future"].Revenue,mode="lines+markers",
-                            name="LightGBM estimate",line=dict(dash="dot")))
-                    chart.update_layout(title="Uploaded revenue and future estimates",
+                    future = forecast_result["selected_future"]
+                    chart.add_trace(go.Scatter(x=future.Month,y=future.Revenue,mode="lines+markers",
+                        name=f"Selected estimate — {forecast_result['best_model']}",line=dict(dash="dash")))
+                    chart.update_layout(title="Uploaded actual revenue and selected forecast",
                         xaxis_title="Month",yaxis_title="Revenue (CSV units)",hovermode="x unified")
-                    st.plotly_chart(chart,use_container_width=True)
+                    st.plotly_chart(chart,width="stretch")
                     st.dataframe(forecast_result["metrics"].round(3),
-                        use_container_width=True,hide_index=True)
-                    future = (forecast_result["lightgbm_future"]
-                        if forecast_result["best_model"] == "LightGBM"
-                        else forecast_result["baseline_future"])
+                        width="stretch",hide_index=True)
                     st.caption(
-                        f"Lowest-MAE holdout model: {forecast_result['best_model']}. "
-                        "These are planning estimates, not guaranteed results."
+                        f"Selected by walk-forward {forecast_result['selection_metric']}: {forecast_result['best_model']}. "
+                        f"Validation status: {forecast_result['reliability']}. These are estimates, not guarantees."
                     )
 
                     st.subheader("Inventory")
@@ -2453,7 +2562,7 @@ elif selected_page == "Upload Business Data":
                         inventory = inventory_plan(uploaded,lead,review,safety)
                         if not upload_info["has_stock"]:
                             st.info("Stock was not mapped. Target stock is shown; map current stock to calculate reorder quantities.")
-                        st.dataframe(inventory.round(1),use_container_width=True,hide_index=True)
+                        st.dataframe(inventory.round(1),width="stretch",hide_index=True)
                     else:
                         st.info("Map both a product/SKU and quantity column to calculate product-level stock targets.")
 
@@ -2522,25 +2631,24 @@ elif selected_page == "Business Planning":
         if monthly is not None and not monthly.empty:
             st.subheader("Revenue planning")
             chart = go.Figure()
-            chart.add_trace(go.Scatter(x=monthly.Month, y=monthly.Revenue, mode="lines+markers", name="Actual revenue"))
+            upload_actual_column = "Observed Revenue" if "Observed Revenue" in monthly else "Revenue"
+            chart.add_trace(go.Scatter(x=monthly.Month, y=monthly[upload_actual_column], mode="lines+markers", name="Actual revenue"))
             forecast = st.session_state.get("uploaded_forecast") or {}
-            baseline = forecast.get("baseline_future", pd.DataFrame())
-            lgbm = forecast.get("lightgbm_future", pd.DataFrame())
-            if not baseline.empty:
-                chart.add_trace(go.Scatter(x=baseline.Month,y=baseline.Revenue,mode="lines+markers",name="Trend estimate",line=dict(dash="dash")))
-            if not lgbm.empty:
-                chart.add_trace(go.Scatter(x=lgbm.Month,y=lgbm.Revenue,mode="lines+markers",name="LightGBM estimate",line=dict(dash="dot")))
+            selected_future = forecast.get("selected_future", pd.DataFrame())
+            if not selected_future.empty:
+                chart.add_trace(go.Scatter(x=selected_future.Month,y=selected_future.Revenue,mode="lines+markers",name=f"Selected forecast — {forecast.get('best_model')}",line=dict(dash="dash")))
             chart.update_layout(title="Monthly actual revenue and forecast",xaxis_title="Month",yaxis_title="Revenue (CSV units)",hovermode="x unified")
-            st.plotly_chart(chart, use_container_width=True)
+            st.plotly_chart(chart, width="stretch")
             if forecast.get("warning"):
-                st.caption(forecast["warning"])
+                st.warning(forecast["warning"])
+            st.caption(f"Selected model: {forecast.get('best_model')}; reliability: {forecast.get('reliability')}.")
             if isinstance(forecast.get("metrics"), pd.DataFrame) and not forecast["metrics"].empty:
-                st.dataframe(forecast["metrics"].round(3),use_container_width=True,hide_index=True)
+                st.dataframe(forecast["metrics"].round(3),width="stretch",hide_index=True)
         inventory = context.get("inventory")
         st.subheader("Inventory planning")
         if inventory:
             st.write(f"Products with a suggested reorder: **{inventory['products_requiring_reorder']}**.")
-            st.dataframe(pd.DataFrame(inventory["top_reorder_items"]), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(inventory["top_reorder_items"]), width="stretch", hide_index=True)
         else:
             st.info("Map product, quantity, and current stock columns for product-level reorder estimates.")
         st.subheader("Staffing planning")
@@ -2589,7 +2697,7 @@ elif selected_page == "AI Business Assistant":
         suggestions = ["How is my business performing?", "Explain my revenue forecast", "Which products need restocking?", "How many employees do I need?", "How much profit did I generate?", "What should I improve?"]
         cols = st.columns(3)
         for i, suggestion in enumerate(suggestions):
-            if cols[i % 3].button(suggestion, key=f"suggest_{i}", use_container_width=True):
+            if cols[i % 3].button(suggestion, key=f"suggest_{i}", width="stretch"):
                 st.session_state["assistant_question"] = suggestion
         for msg in st.session_state.get("assistant_history", []):
             with st.chat_message(msg["role"]):

@@ -1,130 +1,63 @@
+"""Backward-compatible facade over the validated forecasting pipeline."""
 import pandas as pd
-import numpy as np
+
+try:
+    from src.lightgbm_forecast import prepare_monthly_revenue as _prepare_monthly
+    from src.lightgbm_forecast import evaluate_and_forecast
+except ModuleNotFoundError:  # Direct execution from the legacy src/ scripts.
+    from lightgbm_forecast import prepare_monthly_revenue as _prepare_monthly
+    from lightgbm_forecast import evaluate_and_forecast
 
 
 def prepare_monthly_revenue(master):
-    """
-    Prepare monthly revenue data from the master dataset.
-    """
-
-    df = master.copy()
-
-    # Convert purchase timestamp to datetime
-    df["order_purchase_timestamp"] = pd.to_datetime(
-        df["order_purchase_timestamp"],
-        errors="coerce"
-    )
-
-    # Remove invalid dates
-    df = df.dropna(subset=["order_purchase_timestamp"])
-
-    # Create monthly period
-    df["Month"] = (
-        df["order_purchase_timestamp"]
-        .dt.to_period("M")
-        .dt.to_timestamp()
-    )
-
-    # Avoid duplicate payment rows for the same order
-    revenue_data = (
-        df[["order_id", "Month", "payment_value"]]
-        .drop_duplicates(subset=["order_id"])
-    )
-
-    # Calculate monthly revenue
-    monthly_revenue = (
-        revenue_data
-        .groupby("Month")["payment_value"]
-        .sum()
-        .reset_index()
-    )
-
-    monthly_revenue.columns = ["Month", "Revenue"]
-
-    monthly_revenue = monthly_revenue.sort_values("Month")
-
-    return monthly_revenue
+    """Aggregate transaction rows by order, then by month; exclude canceled orders."""
+    if master is None or master.empty:
+        return pd.DataFrame(columns=["Month", "Revenue"])
+    if "order_id" in master and "payment_value" in master:
+        cols = ["order_id", "payment_value"]
+        date_col = next((c for c in ("order_purchase_timestamp", "purchase_date", "date") if c in master), None)
+        status_col = next((c for c in ("order_status", "status") if c in master), None)
+        if date_col:
+            cols.append(date_col)
+        if status_col:
+            cols.append(status_col)
+        tx = master[cols].copy()
+        if tx["order_id"].duplicated().any():
+            aggregation = {"payment_value": "sum"}
+            if date_col:
+                aggregation[date_col] = "first"
+            if status_col:
+                aggregation[status_col] = "first"
+            tx = tx.groupby("order_id", as_index=False).agg(aggregation)
+        if date_col:
+            return _prepare_monthly(tx, date_col, "payment_value", status_col=status_col)
+    date_col = next((c for c in ("order_purchase_timestamp", "purchase_date", "date") if c in master), None)
+    revenue_col = next((c for c in ("payment_value", "revenue", "sales") if c in master), None)
+    if not date_col or not revenue_col:
+        raise ValueError("Input data must include a purchase date and revenue/payment value column.")
+    status_col = next((c for c in ("order_status", "status") if c in master), None)
+    return _prepare_monthly(master, date_col, revenue_col, status_col=status_col)
 
 
-def forecast_revenue(monthly_revenue, periods=6):
-    """
-    Forecast future monthly revenue using linear regression.
-    """
-
-    df = monthly_revenue.copy()
-
-    if len(df) < 3:
-        return pd.DataFrame(columns=["Month", "Revenue", "Type"])
-
-    # Convert dates to numerical values
-    df["Time"] = np.arange(len(df))
-
-    # Linear regression
-    slope, intercept = np.polyfit(
-        df["Time"],
-        df["Revenue"],
-        1
-    )
-
-    # Future time values
-    future_time = np.arange(
-        len(df),
-        len(df) + periods
-    )
-
-    # Forecast revenue
-    future_revenue = (
-        slope * future_time + intercept
-    )
-
-    # Prevent negative revenue
-    future_revenue = np.maximum(
-        future_revenue,
-        0
-    )
-
-    # Generate future dates
-    last_date = df["Month"].max()
-
-    future_dates = pd.date_range(
-        start=last_date + pd.DateOffset(months=1),
-        periods=periods,
-        freq="MS"
-    )
-
-    forecast = pd.DataFrame({
-        "Month": future_dates,
-        "Revenue": future_revenue,
-        "Type": "Forecast"
-    })
-
-    # Historical data
-    historical = df[["Month", "Revenue"]].copy()
-
+def forecast_revenue(monthly_revenue, periods=6, return_details=False):
+    """Return historical plus selected forecast rows, or the full validation result."""
+    result = evaluate_and_forecast(monthly_revenue, periods=periods, frequency="M")
+    if return_details:
+        return result
+    historical = result["monthly"].copy()
     historical["Type"] = "Historical"
-
-    # Combine
-    result = pd.concat(
-        [
-            historical,
-            forecast
-        ],
-        ignore_index=True
-    )
-
-    return result
+    future = result["selected_future"].copy()
+    future["Type"] = "Forecast"
+    future["Model"] = result["best_model"]
+    output = pd.concat([historical, future], ignore_index=True, sort=False)
+    output.attrs["validation_metrics"] = result["metrics"]
+    output.attrs["selected_model"] = result["best_model"]
+    output.attrs["reliability"] = result["reliability"]
+    output.attrs["warning"] = result["warning"]
+    return output
 
 
-def create_revenue_forecast(master, periods=6):
-    """
-    Complete revenue forecasting pipeline.
-    """
-
-    monthly_revenue = prepare_monthly_revenue(master)
-
-    forecast = forecast_revenue(
-        monthly_revenue,
-        periods
-    )
-
-    return forecast
+def create_revenue_forecast(master, periods=6, return_details=False):
+    """Complete legacy entry point backed by walk-forward model comparison."""
+    monthly = prepare_monthly_revenue(master)
+    return forecast_revenue(monthly, periods, return_details=return_details)

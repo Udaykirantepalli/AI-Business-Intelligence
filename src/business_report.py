@@ -26,7 +26,13 @@ def build_report_text(context):
     lines += ["", "Revenue performance", f"Recent monthly direction: {context.get('recent_monthly_direction', 'unavailable')}."]
     forecast = context.get("forecast") or {}
     if forecast:
-        lines.append(f"Lowest-MAE holdout model: {forecast.get('best_model_by_holdout_mae') or 'unavailable'}.")
+        lines.append(f"Selected walk-forward model: {forecast.get('selected_model') or forecast.get('best_model_by_holdout_mae') or 'unavailable'} using {forecast.get('selection_metric') or 'validation'}.")
+        lines.append(f"Validation status: {forecast.get('reliability', 'not available')}; origins: {forecast.get('validation_origins', 0)}.")
+        selected_metrics = next((m for m in (forecast.get("metrics") or [])
+                                 if m.get("Model") == forecast.get("selected_model")), None)
+        if selected_metrics:
+            lines.append("Walk-forward errors: " + ", ".join(
+                f"{key} {selected_metrics.get(key)}" for key in ("MAE", "RMSE", "R²", "WAPE (%)")) + ".")
         if forecast.get("warning"):
             lines.append(f"Forecast limitation: {forecast['warning']}")
     else:

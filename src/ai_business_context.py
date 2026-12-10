@@ -74,10 +74,19 @@ def build_business_context(data, monthly=None, forecast=None, inventory=None,
             "unchanged or unavailable")
     if forecast:
         context["forecast"] = {
+            "selected_model": forecast.get("best_model"),
             "best_model_by_holdout_mae": forecast.get("best_model"),
             "warning": forecast.get("warning"),
+            "reliability": forecast.get("reliability"),
+            "reliable": forecast.get("reliable", False),
+            "selection_metric": forecast.get("selection_metric"),
+            "validation_origins": len(forecast.get("origins", [])),
+            "intervals_available": forecast.get("intervals_available", False),
+            "data_quality": forecast.get("quality"),
             "metrics": forecast.get("metrics").to_dict(orient="records")
             if isinstance(forecast.get("metrics"), pd.DataFrame) else None,
+            "selected_future": forecast.get("selected_future", pd.DataFrame()).to_dict(orient="records")
+            if isinstance(forecast.get("selected_future"), pd.DataFrame) else None,
             "baseline_future": forecast.get("baseline_future", pd.DataFrame()).to_dict(orient="records")
             if isinstance(forecast.get("baseline_future"), pd.DataFrame) else None,
             "lightgbm_future": forecast.get("lightgbm_future", pd.DataFrame()).to_dict(orient="records")
